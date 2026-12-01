@@ -1,0 +1,57 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Siapkan Firebase demo - HP via USB",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run-demo.ps1",
+        "-PrepareOnly",
+        "-Target",
+        "Phone",
+        "-DeviceId",
+        "f262a5a6"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Siapkan Firebase demo - Android Emulator",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run-demo.ps1",
+        "-PrepareOnly",
+        "-Target",
+        "Emulator",
+        "-DeviceId",
+        "emulator-5554"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Siapkan Firebase demo - Web Chrome",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/run-demo.ps1",
+        "-PrepareOnly",
+        "-Target",
+        "Web"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

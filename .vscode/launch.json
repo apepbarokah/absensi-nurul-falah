@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Absensi Demo - HP via USB",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "f262a5a6",
+      "preLaunchTask": "Siapkan Firebase demo - HP via USB",
+      "toolArgs": [
+        "--dart-define=FIREBASE_TEST_HOST=127.0.0.1"
+      ]
+    },
+    {
+      "name": "Absensi Demo - Android Emulator",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "emulator-5554",
+      "preLaunchTask": "Siapkan Firebase demo - Android Emulator"
+    },
+    {
+      "name": "Absensi Demo - Web Chrome",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "chrome",
+      "preLaunchTask": "Siapkan Firebase demo - Web Chrome"
+    }
+  ]
+}

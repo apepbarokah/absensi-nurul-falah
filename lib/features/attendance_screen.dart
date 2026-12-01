@@ -1,0 +1,1215 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../auth_service.dart';
+import '../core/widgets/app_widgets.dart';
+import '../core/widgets/responsive_data.dart';
+import 'school_api.dart';
+import 'picked_file.dart';
+
+class TeacherScreen extends StatefulWidget {
+  const TeacherScreen({super.key, required this.api, required this.account});
+  final SchoolApi api;
+  final Account account;
+  @override
+  State<TeacherScreen> createState() => _TeacherScreenState();
+}
+
+class _TeacherScreenState extends State<TeacherScreen> {
+  late Future<RowData> _future = _load();
+  Future<RowData> _load() async {
+    final data = await Future.wait([
+      widget.api.call('jadwalSaya'),
+      widget.api.call('sesiSaya'),
+    ]);
+    final now = toWib();
+    final current = now.toIso8601String().substring(11, 16);
+    final ongoing = rows(data.first)
+        .where(
+          (row) =>
+              scheduleOccursOn(row, _date) &&
+              valueOf(row, 'jam_mulai').compareTo(current) <= 0 &&
+              valueOf(row, 'jam_selesai').compareTo(current) > 0,
+        )
+        .firstOrNull;
+    _schedule ??= ongoing?['id'] as String?;
+    return {...data.first, 'sessions': rows(data.last)};
+  }
+
+  DateTime _date = toWib();
+  String? _schedule;
+  int _duration = 10;
+  int _late = 5;
+  String? _sessionId;
+  String? _token;
+  bool _busy = false;
+  void _refresh() => setState(() {
+    _future = _load();
+  });
+  Future<void> _open({String? existing, bool manual = false}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = existing == null
+          ? await widget.api.call('buatSesi', {
+              'id_jadwal': _schedule,
+              'tanggal': dateKey(_date),
+              'durasi': _duration,
+              'batas': _late,
+              'mode': manual ? 'manual' : 'qr',
+            })
+          : manual
+          ? <String, dynamic>{}
+          : await widget.api.call('tokenSesi', {'id_sesi': existing});
+      if (mounted) {
+        setState(() {
+          _sessionId = existing ?? result['id_sesi'] as String;
+          _token = result['token'] as String?;
+        });
+      }
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_sessionId case final String id) {
+      return SessionScreen(
+        api: widget.api,
+        id: id,
+        role: widget.account.role,
+        uid: widget.account.user.uid,
+        token: _token,
+        onDone: () => setState(() {
+          _sessionId = null;
+          _token = null;
+          _future = _load();
+        }),
+      );
+    }
+    return FeatureData(
+      future: _future,
+      onRetry: _refresh,
+      builder: (data) {
+        final sessions = (data['sessions'] as List).cast<RowData>();
+        final today = rows(data)
+            .where((row) => scheduleOccursOn(row, _date))
+            .toList();
+        final selected = today
+            .where((row) => row['id'] == _schedule)
+            .firstOrNull;
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const SectionHeader('Buat QR absensi'),
+            const SizedBox(height: 12),
+            Card(
+              color: const Color(0xFFF5F8FF),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Tanggal absensi',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final current = toWib();
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: _date,
+                                firstDate: DateTime(current.year - 1),
+                                lastDate: DateTime(current.year + 1, 12, 31),
+                              );
+                              if (picked != null && mounted) {
+                                setState(() {
+                                  _date = picked;
+                                  _schedule = null;
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.calendar_today_outlined),
+                      label: Text(dateKey(_date).split('-').reversed.join('/')),
+                    ),
+                    if (today.isEmpty)
+                      const Text('Tidak ada jadwal mengajar pada tanggal ini.'),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final session in sessions.where(
+              (item) => item['status_sesi'] == 'aktif',
+            ))
+              Card(
+                child: ListTile(
+                  title: Text('Sesi aktif · ${session['mapel']}'),
+                  subtitle: Text(valueOf(session, 'kelas')),
+                  trailing: TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _open(
+                            existing: valueOf(session, 'id'),
+                            manual: session['mode_absensi'] == 'manual',
+                          ),
+                    child: const Text('Lanjutkan'),
+                  ),
+                ),
+              ),
+            if (today.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(dateKey(_date)),
+                        initialValue: selected?['id'] as String?,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Jadwal mengajar',
+                        ),
+                        items: [
+                          for (final item in today)
+                            DropdownMenuItem(
+                              value: valueOf(item, 'id'),
+                              child: Text(
+                                '${item['jam_mulai']}–${item['jam_selesai']} · ${item['mapel']} · ${item['kelas']}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(() => _schedule = value),
+                      ),
+                      if (selected != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                            '${selected['kelas']} · ${selected['mapel']} · ${selected['jam_mulai']}–${selected['jam_selesai']} WIB',
+                          ),
+                        ),
+                      const SizedBox(height: 20),
+                      const Text('Durasi QR'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final time in [5, 10, 15, 30])
+                            ChoiceChip(
+                              label: Text('$time menit'),
+                              selected: _duration == time,
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => setState(() => _duration = time),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const Text('Batas tepat waktu'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final time in [5, 10, 15])
+                            ChoiceChip(
+                              label: Text('$time menit'),
+                              selected: _late == time,
+                              onSelected: _busy
+                                  ? null
+                                  : (_) => setState(() => _late = time),
+                            ),
+                        ],
+                      ),
+                      const Text(
+                        'QR hanya dapat dibuka pada tanggal dan jam pelajaran yang dipilih.',
+                      ),
+                      const SizedBox(height: 20),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.icon(
+                          onPressed:
+                              _busy ||
+                                  selected == null ||
+                                  dateKey(_date) != dateKey(toWib())
+                              ? null
+                              : _open,
+                          icon: const Icon(Icons.qr_code_2),
+                          label: Text(_busy ? 'Memproses…' : 'Buat QR absensi'),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed:
+                            _busy ||
+                                selected == null ||
+                                dateKey(_date) != dateKey(toWib())
+                            ? null
+                            : () => _open(manual: true),
+                        icon: const Icon(Icons.fact_check_outlined),
+                        label: const Text('Absen manual'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class SessionScreen extends StatefulWidget {
+  const SessionScreen({
+    super.key,
+    required this.api,
+    required this.id,
+    required this.role,
+    required this.uid,
+    this.token,
+    this.onDone,
+  });
+  final SchoolApi api;
+  final String id;
+  final AppRole role;
+  final String uid;
+  final String? token;
+  final VoidCallback? onDone;
+  @override
+  State<SessionScreen> createState() => _SessionScreenState();
+}
+
+class _SessionScreenState extends State<SessionScreen> {
+  late Future<RowData> _future = _load();
+  late final _qr = ValueNotifier<String?>(
+    widget.token == null ? null : _encode(widget.token!),
+  );
+  Timer? _rotation;
+  int _end = 0;
+  bool _rotating = false;
+  bool _awake = false;
+  StreamSubscription<void>? _subscription;
+  Timer? _ticker;
+  Timer? _expiry;
+  Timer? _reloadTimer;
+  bool _busy = false;
+  Future<RowData> _load() async {
+    final result = await widget.api.call('daftarHadir', {'id_sesi': widget.id});
+    _expiry?.cancel();
+    final session = result['session'] as Map;
+    _end = (session['jam_ditutup'] as num).toInt();
+    final showing =
+        mounted &&
+        widget.token != null &&
+        session['status_sesi'] == 'aktif' &&
+        _end > DateTime.now().millisecondsSinceEpoch;
+    if (mounted) {
+      if (!showing) {
+        _qr.value = null;
+      } else if (!(_rotation?.isActive ?? false)) {
+        unawaited(_rotate());
+      }
+      unawaited(_wake(showing));
+    }
+    if (mounted && widget.onDone != null && session['status_sesi'] == 'aktif') {
+      final closes = (session['jam_ditutup'] as num).toInt();
+      final delay =
+          math.max(0, closes - DateTime.now().millisecondsSinceEpoch) + 750;
+      _expiry = Timer(Duration(milliseconds: delay), () {
+        if (mounted) {
+          _qr.value = null;
+          unawaited(_wake(false));
+          _refresh();
+        }
+      });
+    }
+    return result;
+  }
+
+  void _refresh() => setState(() {
+    _future = _load();
+  });
+  @override
+  void initState() {
+    super.initState();
+    if (widget.token != null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+      _subscription = widget.api.db
+          .collection('absensi')
+          .where('id_sesi', isEqualTo: widget.id)
+          .where('uid_guru', isEqualTo: widget.uid)
+          .limit(400)
+          .snapshots()
+          .map<void>((_) {})
+          .listen((_) => _queueRefresh(), onError: (Object _) {});
+      _listenSession();
+    }
+  }
+
+  String _encode(String token) =>
+      jsonEncode({'id_sesi': widget.id, 'token': token});
+  Future<void> _wake(bool enabled) async {
+    if (_awake == enabled) return;
+    _awake = enabled;
+    try {
+      await WakelockPlus.toggle(enable: enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _rotate() async {
+    if (_rotating || _end <= DateTime.now().millisecondsSinceEpoch) return;
+    _rotating = true;
+    var refreshAfter = 1000;
+    try {
+      final result = await widget.api.call('tokenSesi', {'id_sesi': widget.id});
+      refreshAfter = (result['refreshAfterMs'] as num?)?.toInt() ?? 10000;
+      if (mounted && _end > DateTime.now().millisecondsSinceEpoch) {
+        _qr.value = _encode(result['token'] as String);
+      }
+    } catch (_) {
+      if (mounted) _qr.value = null;
+    } finally {
+      _rotating = false;
+      if (mounted && _end > DateTime.now().millisecondsSinceEpoch) {
+        _rotation?.cancel();
+        _rotation = Timer(Duration(milliseconds: refreshAfter), () {
+          unawaited(_rotate());
+        });
+      }
+    }
+  }
+
+  Widget _liveQr(double size) => ValueListenableBuilder<String?>(
+    valueListenable: _qr,
+    builder: (context, value, child) => value == null
+        ? Text(
+            _end <= DateTime.now().millisecondsSinceEpoch
+                ? 'QR telah berakhir.'
+                : 'QR sedang diperbarui. Periksa koneksi jika belum muncul.',
+          )
+        : QrDisplay(data: value, size: size),
+  );
+  Future<void> _extend() async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.call('tambahWaktuSesi', {'id_sesi': widget.id});
+      if (mounted) {
+        _refresh();
+        showAppSnackbar(context, 'Waktu QR diperpanjang sesuai batas jadwal.');
+      }
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  StreamSubscription<void>? _sessionSubscription;
+  void _listenSession() {
+    _sessionSubscription = widget.api.db
+        .collection('sesi_absensi')
+        .doc(widget.id)
+        .snapshots()
+        .map<void>((_) {})
+        .listen((_) => _queueRefresh(), onError: (Object _) {});
+  }
+
+  void _queueRefresh() {
+    _reloadTimer?.cancel();
+    _reloadTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    _rotation?.cancel();
+    _qr.dispose();
+    unawaited(_wake(false));
+    _expiry?.cancel();
+    _reloadTimer?.cancel();
+    unawaited(_subscription?.cancel());
+    unawaited(_sessionSubscription?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _close(int missing) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final confirm = await confirmAction(
+        context,
+        title: 'Tutup sesi?',
+        message:
+            '$missing siswa yang belum absen akan dicatat Alpa. Data absensi akan dikunci.',
+        action: 'Tutup sesi',
+      );
+      if (!confirm || !mounted) return;
+      await widget.api.call('tutupSesi', {'id_sesi': widget.id});
+      if (mounted) _refresh();
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FeatureData(
+    keepPrevious: true,
+    future: _future,
+    onRetry: _refresh,
+    builder: (data) {
+      final session = Map<String, dynamic>.from(data['session'] as Map);
+      final roster = rows(data)
+        ..sort(
+          (a, b) => (a['status_absensi'] == null ? 0 : 1).compareTo(
+            b['status_absensi'] == null ? 0 : 1,
+          ),
+        );
+      final open = session['status_sesi'] == 'aktif';
+      final owner = session['uid_guru'] == widget.uid;
+      final missing = roster
+          .where((row) => row['status_absensi'] == null)
+          .length;
+      final end = (session['jam_ditutup'] as num).toInt();
+      final start = (session['jam_dibuka'] as num).toInt();
+      final time = math.max(0, end - DateTime.now().millisecondsSinceEpoch);
+      final remaining = Duration(milliseconds: time);
+      final countdown =
+          '${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}';
+      final editable =
+          open &&
+          (widget.role == AppRole.admin ||
+              (widget.role == AppRole.guru && owner));
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          SectionHeader(
+            open
+                ? '${session['mapel']} · ${session['kelas']}'
+                : 'Ringkasan sesi',
+          ),
+          Text('${session['kelas']} · ${session['guru']} · ${clockWib(start)}'),
+          const SizedBox(height: 12),
+          if (open && widget.token != null) ...[
+            if (time > 0) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, size) => Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: _liveQr(math.min(230, size.maxWidth - 16)),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox.square(
+                        dimension: 78,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned.fill(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 5,
+                                value: (time / math.max(1, end - start))
+                                    .clamp(0, 1)
+                                    .toDouble(),
+                                semanticsLabel: 'Sisa waktu QR',
+                              ),
+                            ),
+                            Text(
+                              countdown,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text('Waktu tersisa'),
+                    ],
+                  ),
+                ),
+              ),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => Dialog.fullscreen(
+                        child: Scaffold(
+                          appBar: AppBar(
+                            title: Text(valueOf(session, 'mapel')),
+                          ),
+                          body: Center(
+                            child: LayoutBuilder(
+                              builder: (context, box) => _liveQr(
+                                math.min(box.maxWidth, box.maxHeight) * .85,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: const Text('Tampilkan layar penuh'),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _extend,
+                    child: const Text('Tambah 5 menit'),
+                  ),
+                  if (const bool.fromEnvironment(
+                    'ABSENSI_DEMO',
+                    defaultValue: true,
+                  ))
+                    TextButton(
+                      onPressed: () async {
+                        final code = _qr.value;
+                        if (code == null) return;
+                        await Clipboard.setData(ClipboardData(text: code));
+                        if (context.mounted) {
+                          showAppSnackbar(context, 'Kode demo disalin.');
+                        }
+                      },
+                      child: const Text('Salin kode demo'),
+                    ),
+                ],
+              ),
+            ] else
+              const Text('QR telah berakhir.'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: _busy ? null : () => _close(missing),
+                child: const Text('Tutup sesi'),
+              ),
+            ),
+          ],
+          if (open && owner && session['mode_absensi'] == 'manual')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: _busy ? null : () => _close(missing),
+                child: const Text('Selesaikan absensi manual'),
+              ),
+            ),
+          const SizedBox(height: 16),
+          SectionHeader(
+            open && owner ? 'Daftar absensi kelas' : 'Daftar kehadiran',
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final status in AttendanceStatus.values)
+                Chip(
+                  label: Text(
+                    '${status.label} ${roster.where((item) => item['status_absensi'] == status.name).length}',
+                  ),
+                ),
+              if (open) Chip(label: Text('Belum $missing')),
+            ],
+          ),
+          if (roster.isEmpty)
+            const EmptyState(
+              icon: Icons.groups_outlined,
+              title: 'Kelas belum memiliki siswa.',
+            ),
+          for (final row in roster)
+            Card(
+              child: ListTile(
+                title: Text(valueOf(row, 'siswa')),
+                onTap: row['lampiran'] == null
+                    ? null
+                    : () => shareAttachment(
+                        context,
+                        widget.api,
+                        valueOf(row, 'id'),
+                      ),
+                subtitle: Text(
+                  row['keterangan'] == null
+                      ? valueOf(row, 'nisn')
+                      : valueOf(row, 'keterangan'),
+                ),
+                leading: parseStatus(row['status_absensi']) == null
+                    ? const Icon(Icons.person_outline)
+                    : StatusChip(status: parseStatus(row['status_absensi'])!),
+                trailing: editable && row['dikunci'] != true
+                    ? IconButton(
+                        tooltip: 'Catat absensi manual',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: () async {
+                          if (await _editAttendance(
+                                context,
+                                widget.api,
+                                widget.id,
+                                valueOf(row, 'id_siswa'),
+                                valueOf(row, 'siswa'),
+                                valueOf(row, 'status_absensi'),
+                                valueOf(row, 'keterangan'),
+                                widget.role == AppRole.guru,
+                              ) &&
+                              mounted) {
+                            _refresh();
+                          }
+                        },
+                      )
+                    : null,
+              ),
+            ),
+          if (widget.onDone != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onDone,
+                child: Text(open ? 'Kembali ke jadwal' : 'Selesai'),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+Future<bool> _editAttendance(
+  BuildContext context,
+  SchoolApi api,
+  String session,
+  String student,
+  String name,
+  String status,
+  String note,
+  bool manual,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => _AttendanceDialog(
+        api: api,
+        session: session,
+        student: student,
+        name: name,
+        status: status,
+        note: note,
+        manual: manual,
+      ),
+    ) ??
+    false;
+
+class _AttendanceDialog extends StatefulWidget {
+  const _AttendanceDialog({
+    required this.api,
+    required this.session,
+    required this.student,
+    required this.name,
+    required this.status,
+    required this.note,
+    required this.manual,
+  });
+  final SchoolApi api;
+  final String session;
+  final String student;
+  final String name;
+  final String status;
+  final String note;
+  final bool manual;
+  @override
+  State<_AttendanceDialog> createState() => _AttendanceDialogState();
+}
+
+class _AttendanceDialogState extends State<_AttendanceDialog> {
+  late final _note = TextEditingController(text: widget.note);
+  late String _status = _choices.any((status) => status.name == widget.status)
+      ? widget.status
+      : (widget.manual ? 'hadir' : 'izin');
+  List<AttendanceStatus> get _choices => widget.manual
+      ? AttendanceStatus.values
+      : [AttendanceStatus.izin, AttendanceStatus.sakit];
+  bool get _excused => _status == 'izin' || _status == 'sakit';
+  String? _error;
+  bool _busy = false;
+  ({String name, String bytes})? _attachment;
+  Future<void> _pick() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'png', 'jpg', 'jpeg'],
+      );
+      final file = files.firstOrNull;
+      if (file == null || !mounted) return;
+      final bytes = await readPickedFile(file, 2 * 1024 * 1024);
+      if (!mounted) return;
+      setState(() {
+        _attachment = (name: file.name, bytes: base64Encode(bytes));
+        _error = null;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = error is FormatException
+              ? error.message
+              : 'Berkas gagal dibuka.',
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_excused && _note.text.trim().isEmpty) {
+      setState(() => _error = 'Isi keterangan.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.api.call(
+        widget.manual ? 'simpanAbsensiManual' : 'inputIzinSakit',
+        {
+          'id_sesi': widget.session,
+          'id_siswa': widget.student,
+          'status': _status,
+          'keterangan': _note.text,
+          if (_excused && _attachment != null)
+            'lampiran': {
+              'name': _attachment!.name,
+              'bytes': _attachment!.bytes,
+            },
+        },
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = apiError(error);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.name),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _status,
+          decoration: const InputDecoration(labelText: 'Status'),
+          items: [
+            for (final status in _choices)
+              DropdownMenuItem(value: status.name, child: Text(status.label)),
+          ],
+          onChanged: _busy
+              ? null
+              : (value) => setState(() {
+                  _status = value ?? _status;
+                  _error = null;
+                  if (!_excused) _attachment = null;
+                }),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _note,
+          enabled: !_busy,
+          decoration: InputDecoration(
+            labelText: _excused ? 'Keterangan *' : 'Keterangan (opsional)',
+            errorText: _error,
+          ),
+        ),
+        if (_excused)
+          TextButton.icon(
+            onPressed: _busy ? null : _pick,
+            icon: const Icon(Icons.attach_file),
+            label: Text(_attachment?.name ?? 'Pilih lampiran (opsional)'),
+          ),
+        if (_attachment != null)
+          TextButton(
+            onPressed: _busy ? null : () => setState(() => _attachment = null),
+            child: const Text('Lepas lampiran'),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : _save,
+        child: Text(_busy ? 'Menyimpan…' : 'Simpan'),
+      ),
+    ],
+  );
+}
+
+Future<void> shareAttachment(
+  BuildContext context,
+  SchoolApi api,
+  String id,
+) async {
+  try {
+    final result = await api.call('bukaLampiran', {'id': id});
+    if (!context.mounted) return;
+    final name = result['name'] as String;
+    final box = context.findRenderObject() as RenderBox?;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            base64Decode(result['bytes'] as String),
+            name: name,
+            mimeType: result['type'] as String,
+          ),
+        ],
+        fileNameOverrides: [name],
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  } catch (error) {
+    if (context.mounted) showAppSnackbar(context, apiError(error), error: true);
+  }
+}
+
+class StudentScanner extends StatefulWidget {
+  const StudentScanner({super.key, required this.api, required this.onHistory});
+  final SchoolApi api;
+  final VoidCallback onHistory;
+  @override
+  State<StudentScanner> createState() => _StudentScannerState();
+}
+
+class _StudentScannerState extends State<StudentScanner> {
+  final _camera = MobileScannerController(
+    autoStart: true,
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    formats: [BarcodeFormat.qrCode],
+  );
+  final _manual = TextEditingController();
+  RowData? _code;
+  RowData? _preview;
+  RowData? _result;
+  Object? _error;
+  bool _busy = false;
+  bool _showCamera = false;
+  bool _confirmFailure = false;
+  @override
+  void dispose() {
+    _manual.dispose();
+    unawaited(_camera.dispose());
+    super.dispose();
+  }
+
+  void _reset() => setState(() {
+    _error = null;
+    _code = null;
+    _preview = null;
+    _result = null;
+    _confirmFailure = false;
+  });
+  Future<void> _scan(String raw) async {
+    if (_busy || _preview != null || _result != null) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map ||
+          data['id_sesi'] is! String ||
+          data['token'] is! String) {
+        throw const FormatException();
+      }
+      _code = {'id_sesi': data['id_sesi'], 'token': data['token']};
+    } catch (_) {
+      setState(() {
+        _showCamera = false;
+        _error = const FormatException();
+      });
+      return;
+    }
+    await _send();
+  }
+
+  Future<void> _send({bool confirm = false}) async {
+    if (_busy || _code == null) return;
+    setState(() {
+      _busy = true;
+      _showCamera = false;
+      _error = null;
+      _confirmFailure = confirm;
+    });
+    try {
+      final data = await widget.api.call(
+        confirm ? 'konfirmasiAbsensi' : 'validasiQr',
+        _code!,
+      );
+      if (mounted) {
+        setState(() {
+          if (confirm) {
+            _result = data;
+          } else {
+            _preview = data;
+            if (data['bukti_pindai'] case final String proof) {
+              _code!['bukti_pindai'] = proof;
+            }
+          }
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_busy) {
+      return const Center(
+        child: CircularProgressIndicator(semanticsLabel: 'Memeriksa QR'),
+      );
+    }
+    if (_error case final Object error) {
+      final code = error is SchoolError ? error.code : 'invalid';
+      final message = error is FormatException
+          ? 'QR tidak valid. Pindai QR yang ditampilkan guru.'
+          : apiError(error);
+      final details = error is SchoolError ? error.details : null;
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: message,
+        detail: details is Map && details['stamp'] != null
+            ? '${parseStatus(details['status'])?.label ?? ''} · ${clockWib(details['stamp'])}'
+            : null,
+        action: FilledButton(
+          onPressed: code == 'already-exists'
+              ? widget.onHistory
+              : ([
+                      'unavailable',
+                      'network-request-failed',
+                      'internal',
+                      'unknown',
+                    ].contains(code) &&
+                    _code != null)
+              ? () => _send(confirm: _confirmFailure)
+              : _reset,
+          child: Text(switch (code) {
+            'already-exists' => 'Lihat riwayat',
+            'permission-denied' || 'failed-precondition' => 'Kembali',
+            'unavailable' ||
+            'network-request-failed' ||
+            'internal' ||
+            'unknown' => 'Coba lagi',
+            _ => 'Scan ulang',
+          }),
+        ),
+      );
+    }
+    if (_result case final RowData result) {
+      return EmptyState(
+        icon: Icons.check_circle_outline,
+        title:
+            'Absensi berhasil: ${parseStatus(result['status'])?.label ?? ''}',
+        detail: clockWib(result['waktu']),
+        action: Wrap(
+          spacing: 8,
+          children: [
+            TextButton(onPressed: _reset, child: const Text('Selesai')),
+            FilledButton(
+              onPressed: widget.onHistory,
+              child: const Text('Lihat riwayat'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_preview case final RowData preview) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SectionHeader('Konfirmasi kehadiran'),
+          Card(
+            child: Column(
+              children: [
+                for (final entry in {
+                  'Mata pelajaran': 'mapel',
+                  'Kelas': 'kelas',
+                  'Guru': 'guru',
+                }.entries)
+                  ListTile(
+                    title: Text(entry.key),
+                    subtitle: Text(valueOf(preview, entry.value)),
+                  ),
+                ListTile(
+                  title: const Text('Tanggal dan jam'),
+                  subtitle: Text(
+                    '${dateKey(toWib(preview['tanggal']))} · ${clockWib(preview['jam_dibuka'])}',
+                  ),
+                  trailing: StatusChip(
+                    status:
+                        parseStatus(preview['status']) ??
+                        AttendanceStatus.hadir,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: () => _send(confirm: true),
+            child: const Text('Konfirmasi kehadiran'),
+          ),
+          TextButton(onPressed: _reset, child: const Text('Batal')),
+        ],
+      );
+    }
+    if (_showCamera) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: () => setState(() => _showCamera = false),
+                  tooltip: 'Kembali',
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                const Expanded(
+                  child: Text('Arahkan kamera ke QR yang ditampilkan guru.'),
+                ),
+                if (!kIsWeb)
+                  IconButton(
+                    onPressed: () => _camera.toggleTorch(),
+                    tooltip: 'Senter',
+                    icon: const Icon(Icons.flashlight_on),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                MobileScanner(
+                  controller: _camera,
+                  onDetect: (capture) {
+                    final code = capture.barcodes.firstOrNull?.rawValue;
+                    if (code != null) unawaited(_scan(code));
+                  },
+                  errorBuilder: (context, error) => EmptyState(
+                    icon: Icons.no_photography_outlined,
+                    title: 'Kamera belum dapat digunakan.',
+                    detail: 'Izinkan kamera di pengaturan perangkat atau browser. Di web, buka aplikasi melalui HTTPS atau localhost.',
+                    action: FilledButton(
+                      onPressed: () => setState(() => _showCamera = false),
+                      child: const Text('Kembali'),
+                    ),
+                  ),
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 200,
+                    height: 200,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SectionHeader('Pindai QR absensi'),
+        const SizedBox(height: 16),
+        Card(
+          color: const Color(0xFFF7FAFF),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Icon(
+                        Icons.qr_code_scanner,
+                        size: 38,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Arahkan kamera ke QR yang ditampilkan guru.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () => setState(() => _showCamera = true),
+                  icon: const Icon(Icons.camera_alt_outlined),
+                  label: const Text('Buka kamera'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (const bool.fromEnvironment('ABSENSI_DEMO', defaultValue: true)) ...[
+          const SizedBox(height: 24),
+          TextField(
+            controller: _manual,
+            decoration: const InputDecoration(labelText: 'Kode demo dari guru'),
+          ),
+          TextButton(
+            onPressed: () => _scan(_manual.text),
+            child: const Text('Periksa kode demo'),
+          ),
+        ],
+      ],
+    );
+  }
+}
