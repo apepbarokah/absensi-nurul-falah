@@ -19,40 +19,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  Future<Map<String, String>>? _details;
   bool _signingOut = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _details = _loadDetails();
-  }
-
-  Future<Map<String, String>> _loadDetails() async {
-    final account = widget.account;
-    if (account.role != AppRole.siswa && account.role != AppRole.guru) {
-      return {};
-    }
-    final student = account.role == AppRole.siswa;
-    final result = await widget.auth.db
-        .collection(account.role.name)
-        .where('uid', isEqualTo: account.user.uid)
-        .limit(1)
-        .get();
-    final data = result.docs.firstOrNull?.data();
-    final id = data?[student ? 'id_kelas' : 'wali_kelas_id_kelas'];
-    String? className;
-    if (id is String && id.isNotEmpty) {
-      final room = await widget.auth.db.collection('kelas').doc(id).get();
-      className = room.data()?['nama_kelas'] as String?;
-    }
-    final number = data?[student ? 'nisn' : 'nip'];
-    return {
-      (student ? 'NISN' : 'NIP'): number?.toString() ?? 'Belum tersedia',
-      (student ? 'Kelas' : 'Kelas wali'):
-          className ?? (student ? 'Belum tersedia' : 'Tidak ada'),
-    };
-  }
 
   Future<void> _signOut() async {
     if (_signingOut) return;
@@ -78,7 +45,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final account = widget.account;
-    final records = {'Username': account.username, 'Status akun': 'Aktif'};
+    final student = account.role == AppRole.siswa;
+    final records = {
+      'Username': account.username,
+      'Status akun': 'Aktif',
+      if (student || account.role == AppRole.guru) ...{
+        (student ? 'NISN' : 'NIP'):
+            account.data[student ? 'nisn' : 'nip'] as String? ??
+            'Belum tersedia',
+        (student ? 'Kelas' : 'Kelas wali'):
+            account.data['kelas'] as String? ??
+            (student ? 'Belum tersedia' : 'Tidak ada'),
+      },
+    };
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -114,34 +93,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: Text(entry.key),
                     subtitle: Text(entry.value),
                   ),
-                FutureBuilder(
-                  future: _details,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const LinearProgressIndicator(
-                        semanticsLabel: 'Sedang memuat detail profil',
-                      );
-                    }
-                    if (snapshot.hasError) {
-                      return ErrorState(
-                        message: 'Detail profil gagal dimuat.',
-                        onRetry: () => setState(() {
-                          _details = _loadDetails();
-                        }),
-                      );
-                    }
-                    return Column(
-                      children: [
-                        for (final entry in snapshot.data!.entries)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(entry.key),
-                            subtitle: Text(entry.value),
-                          ),
-                      ],
-                    );
-                  },
-                ),
               ],
             ),
           ),
@@ -152,24 +103,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           runSpacing: 12,
           children: [
             FilledButton.tonalIcon(
-              onPressed: account.user.email == null
-                  ? null
-                  : () async {
-                      final changed = await showDialog<bool>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (context) => _PasswordDialog(
-                          change: (previous, next) => widget.auth
-                              .changePassword(account.user, previous, next),
-                        ),
-                      );
-                      if (changed == true && context.mounted) {
-                        showAppSnackbar(
-                          context,
-                          'Kata sandi berhasil diganti.',
-                        );
-                      }
-                    },
+              onPressed: () async {
+                final changed = await showDialog<bool>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (context) =>
+                      _PasswordDialog(change: widget.auth.changePassword),
+                );
+                if (changed == true && context.mounted) {
+                  showAppSnackbar(context, 'Kata sandi berhasil diganti.');
+                }
+              },
               icon: const Icon(Icons.lock_reset),
               label: const Text('Ganti kata sandi'),
             ),

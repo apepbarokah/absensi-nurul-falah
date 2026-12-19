@@ -90,7 +90,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
         api: widget.api,
         id: id,
         role: widget.account.role,
-        uid: widget.account.user.uid,
+        uid: widget.account.uid,
         token: _token,
         onDone: () => setState(() {
           _sessionId = null;
@@ -305,15 +305,17 @@ class _SessionScreenState extends State<SessionScreen> {
   int _end = 0;
   bool _rotating = false;
   bool _awake = false;
-  StreamSubscription<void>? _subscription;
+  bool _active = false;
+  bool _polling = false;
   Timer? _ticker;
   Timer? _expiry;
-  Timer? _reloadTimer;
+  Timer? _poll;
   bool _busy = false;
   Future<RowData> _load() async {
     final result = await widget.api.call('daftarHadir', {'id_sesi': widget.id});
     _expiry?.cancel();
     final session = result['session'] as Map;
+    _active = session['status_sesi'] == 'aktif';
     _end = (session['jam_ditutup'] as num).toInt();
     final showing =
         mounted &&
@@ -353,15 +355,7 @@ class _SessionScreenState extends State<SessionScreen> {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() {});
       });
-      _subscription = widget.api.db
-          .collection('absensi')
-          .where('id_sesi', isEqualTo: widget.id)
-          .where('uid_guru', isEqualTo: widget.uid)
-          .limit(400)
-          .snapshots()
-          .map<void>((_) {})
-          .listen((_) => _queueRefresh(), onError: (Object _) {});
-      _listenSession();
+      _poll = Timer.periodic(const Duration(seconds: 5), (_) => _update());
     }
   }
 
@@ -423,21 +417,22 @@ class _SessionScreenState extends State<SessionScreen> {
     }
   }
 
-  StreamSubscription<void>? _sessionSubscription;
-  void _listenSession() {
-    _sessionSubscription = widget.api.db
-        .collection('sesi_absensi')
-        .doc(widget.id)
-        .snapshots()
-        .map<void>((_) {})
-        .listen((_) => _queueRefresh(), onError: (Object _) {});
-  }
-
-  void _queueRefresh() {
-    _reloadTimer?.cancel();
-    _reloadTimer = Timer(const Duration(milliseconds: 250), () {
-      if (mounted) _refresh();
-    });
+  /// Memperbarui daftar hadir tanpa mengganti QR saat jaringan terganggu.
+  Future<void> _update() async {
+    if (_polling || _busy || !_active) return;
+    _polling = true;
+    try {
+      final result = await _load();
+      if (mounted) {
+        setState(() {
+          _future = SynchronousFuture(result);
+        });
+      }
+    } catch (_) {
+      // Daftar terakhir tetap tampil dan dicoba lagi 5 detik kemudian.
+    } finally {
+      _polling = false;
+    }
   }
 
   @override
@@ -447,9 +442,7 @@ class _SessionScreenState extends State<SessionScreen> {
     _qr.dispose();
     unawaited(_wake(false));
     _expiry?.cancel();
-    _reloadTimer?.cancel();
-    unawaited(_subscription?.cancel());
-    unawaited(_sessionSubscription?.cancel());
+    _poll?.cancel();
     super.dispose();
   }
 
@@ -587,10 +580,7 @@ class _SessionScreenState extends State<SessionScreen> {
                     onPressed: _busy ? null : _extend,
                     child: const Text('Tambah 5 menit'),
                   ),
-                  if (const bool.fromEnvironment(
-                    'ABSENSI_DEMO',
-                    defaultValue: true,
-                  ))
+                  if (demoMode)
                     TextButton(
                       onPressed: () async {
                         final code = _qr.value;
@@ -1198,7 +1188,7 @@ class _StudentScannerState extends State<StudentScanner> {
             ),
           ),
         ),
-        if (const bool.fromEnvironment('ABSENSI_DEMO', defaultValue: true)) ...[
+        if (demoMode) ...[
           const SizedBox(height: 24),
           TextField(
             controller: _manual,

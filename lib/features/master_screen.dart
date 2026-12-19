@@ -221,11 +221,11 @@ class _MasterScreenState extends State<MasterScreen> {
         kinds.map((entity) async {
           final options = <String, String>{};
           String? cursor;
-          var checked = 0;
           do {
             final data = await widget.api.call('dataMaster', {
               'jenis': entity,
               'cursor': cursor,
+              'ukuran': '500',
             });
             final page = rows(data);
             for (final row in page) {
@@ -233,9 +233,8 @@ class _MasterScreenState extends State<MasterScreen> {
                 options[valueOf(row, 'id')] = valueOf(row, names[entity]!);
               }
             }
-            checked += page.length;
             cursor = data['next'] as String?;
-          } while (cursor != null && checked < 300);
+          } while (cursor != null);
           return MapEntry(entity, options);
         }),
       ),

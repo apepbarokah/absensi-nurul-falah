@@ -1,20 +1,14 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 import 'app_shell.dart';
 import 'auth_service.dart';
 import 'core/app_theme.dart';
 import 'core/widgets/app_widgets.dart';
 import 'features/school_api.dart';
-import 'features/push_settings.dart';
-import 'firebase_web_options.dart';
 import 'login_screen.dart';
 
 Future<void> main() async {
@@ -30,37 +24,22 @@ class _Bootstrap extends StatefulWidget {
 }
 
 class _BootstrapState extends State<_Bootstrap> {
-  late Future<FirebaseApp> _firebase = _initialize();
+  late Future<AuthService> _auth = _initialize();
 
-  Future<FirebaseApp> _initialize() async {
-    const demo = bool.fromEnvironment('ABSENSI_DEMO', defaultValue: true);
-    if (!demo) {
-      return Firebase.initializeApp(
-        options: kIsWeb ? webFirebaseOptions : null,
-      );
-    }
-    final host = await resolveDemoHost();
-    final app = await Firebase.initializeApp(
-      name: 'absensi-demo',
-      options: FirebaseOptions(
-        apiKey: 'fake-key',
-        appId: kIsWeb ? '1:123:web:123' : '1:123:android:123',
-        messagingSenderId: '123',
-        projectId: demoProject,
-      ),
+  Future<AuthService> _initialize() async {
+    final config = await backendConfig();
+    final supabase = await Supabase.initialize(
+      url: config.url,
+      publishableKey: config.key,
     );
-    FirebaseFirestore.instanceFor(app: app)
-        .useFirestoreEmulator(host, 8080, automaticHostMapping: false);
-    await FirebaseAuth.instanceFor(app: app)
-        .useAuthEmulator(host, 9099, automaticHostMapping: false);
-    return app;
+    return AuthService(supabase.client);
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
-    future: _firebase,
+    future: _auth,
     builder: (context, snapshot) {
-      if (snapshot.hasData) return MyApp(auth: AuthService(app: snapshot.data));
+      if (snapshot.data case final auth?) return MyApp(auth: auth);
       return MaterialApp(
         theme: buildAppTheme(),
         debugShowCheckedModeBanner: false,
@@ -73,7 +52,7 @@ class _BootstrapState extends State<_Bootstrap> {
                       'Aplikasi gagal dimulai. Periksa koneksi lalu coba lagi.',
                   },
                   onRetry: () => setState(() {
-                    _firebase = _initialize();
+                    _auth = _initialize();
                   }),
                 )
               : const SkeletonList(),
@@ -84,15 +63,15 @@ class _BootstrapState extends State<_Bootstrap> {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, this.auth});
-  final AuthService? auth;
+  const MyApp({super.key, required this.auth});
+  final AuthService auth;
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
 class _MyAppState extends State<MyApp> {
-  late final _auth = widget.auth ?? AuthService();
+  late final _auth = widget.auth;
   late final _session = _Session(_auth);
   late final _router = GoRouter(
     refreshListenable: _session,
@@ -161,7 +140,7 @@ class _MyAppState extends State<MyApp> {
             return const SizedBox.shrink();
           }
           return AppShell(
-            key: ValueKey(account.user.uid),
+            key: ValueKey(account.uid),
             account: account,
             auth: _auth,
             signOut: _session.signOut,
@@ -190,41 +169,23 @@ class _MyAppState extends State<MyApp> {
 class _Session extends ChangeNotifier {
   _Session(this._auth) {
     _authSubscription = _auth.authChanges.listen(_loadAccount);
-    final api = SchoolApi(_auth.db);
-    if (pushAvailable(api)) {
-      _pushSubscription = FirebaseMessaging.instance.onTokenRefresh.listen((
-        token,
-      ) async {
-        if (_user == null ||
-            _signingOut ||
-            !FirebaseMessaging.instance.isAutoInitEnabled) {
-          return;
-        }
-        try {
-          await api.call('simpanPerangkatPush', {'token': token});
-        } catch (error) {
-          debugPrint('Perangkat push belum dapat diperbarui.');
-        }
-      });
-    }
   }
 
   final AuthService _auth;
-  late final StreamSubscription<User?> _authSubscription;
+  late final StreamSubscription<String?> _authSubscription;
   StreamSubscription<Account>? _profileSubscription;
-  StreamSubscription<String>? _pushSubscription;
-  User? _user;
+  String? _user;
   bool _signingOut = false;
   int _request = 0;
   Account? account;
   Object? error;
   bool loading = true;
 
-  void _loadAccount(User? user) {
+  void _loadAccount(String? user) {
     final request = ++_request;
     unawaited(_profileSubscription?.cancel());
     final previous = account;
-    final sameAccount = user != null && previous?.user.uid == user.uid;
+    final sameAccount = user != null && previous?.uid == user;
     _user = user;
     if (!sameAccount) account = null;
     error = null;
@@ -261,9 +222,6 @@ class _Session extends ChangeNotifier {
     _request++;
     await subscription?.cancel();
     try {
-      await removePushRegistration(SchoolApi(_auth.db));
-    } catch (_) {}
-    try {
       await _auth.signOut();
     } catch (_) {
       if (_user == user) retry();
@@ -278,7 +236,6 @@ class _Session extends ChangeNotifier {
     _request++;
     unawaited(_authSubscription.cancel());
     unawaited(_profileSubscription?.cancel());
-    unawaited(_pushSubscription?.cancel());
     super.dispose();
   }
 }

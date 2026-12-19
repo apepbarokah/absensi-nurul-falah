@@ -1,0 +1,10 @@
+{
+  "name": "sia-supabase-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node server.mjs --simpan",
+    "test": "node backend.test.mjs"
+  },
+  "devDependencies": { "@electric-sql/pglite": "^0.6.3" }
+}

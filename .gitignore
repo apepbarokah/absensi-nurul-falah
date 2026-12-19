@@ -52,3 +52,9 @@ app.*.map.json
 /firestore-debug.log
 /.firebase-demo/
 /android/key.properties
+
+# Supabase demo lokal
+/test/supabase/node_modules/
+/.supabase-demo/
+/android/build/
+/config/supabase.json

@@ -1,5 +1,16 @@
 # Asumsi implementasi
 
+## Migrasi Supabase (Desember 2026)
+
+Bagian ini menggantikan keterangan Firebase di bawahnya, yang disimpan sebagai riwayat.
+
+- Aplikasi tidak membaca atau menulis tabel langsung. Semua lewat fungsi SQL yang memeriksa peran, status akun, dan cakupan kelas.
+- Daftar hadir diperbarui tiap 5 detik. Status akun dan jumlah notifikasi diperiksa tiap 45 detik. Cara ini menghindari batas koneksi realtime paket gratis.
+- Notifikasi dalam aplikasi tetap ada. Push ke perangkat dilepas pada versi ini.
+- Beranda dihitung di database. Rekap rinci dibatasi 60.000 catatan per permintaan.
+- Sesi kedaluwarsa ditutup tiap 2 menit oleh `pg_cron`, dan saat daftar sesi dibuka.
+- Data Firebase tidak disalin otomatis.
+
 ## Fase U1
 
 - Tema memakai biru `#1565C0` dari PRD UI/UX, dengan font bawaan Flutter. Peran dipilih otomatis dari akun sesudah masuk.

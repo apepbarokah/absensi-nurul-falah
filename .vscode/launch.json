@@ -7,10 +7,7 @@
       "type": "dart",
       "program": "lib/main.dart",
       "deviceId": "f262a5a6",
-      "preLaunchTask": "Siapkan Firebase demo - HP via USB",
-      "toolArgs": [
-        "--dart-define=FIREBASE_TEST_HOST=127.0.0.1"
-      ]
+      "preLaunchTask": "Siapkan demo Supabase - HP via USB"
     },
     {
       "name": "Absensi Demo - Android Emulator",
@@ -18,7 +15,7 @@
       "type": "dart",
       "program": "lib/main.dart",
       "deviceId": "emulator-5554",
-      "preLaunchTask": "Siapkan Firebase demo - Android Emulator"
+      "preLaunchTask": "Siapkan demo Supabase - Android Emulator"
     },
     {
       "name": "Absensi Demo - Web Chrome",
@@ -26,7 +23,7 @@
       "type": "dart",
       "program": "lib/main.dart",
       "deviceId": "chrome",
-      "preLaunchTask": "Siapkan Firebase demo - Web Chrome"
+      "preLaunchTask": "Siapkan demo Supabase - Web Chrome"
     }
   ]
 }

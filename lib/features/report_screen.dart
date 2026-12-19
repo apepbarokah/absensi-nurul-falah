@@ -192,7 +192,7 @@ class _ReportScreenState extends State<ReportScreen> {
             api: widget.api,
             id: id,
             role: widget.account.role,
-            uid: widget.account.user.uid,
+            uid: widget.account.uid,
           ),
         ),
       ),
@@ -626,9 +626,8 @@ class _ReportScreenState extends State<ReportScreen> {
   );
 }
 
-String _counts(List<RowData> data) => AttendanceStatus.values
-    .map((s) => data.where((r) => r['status_absensi'] == s.name).length)
-    .join('/');
+String _counts(List<RowData> data) =>
+    AttendanceStatus.values.map((status) => countOf(data, {status})).join('/');
 
 String _reportDate(DateTime date) {
   const months = [
@@ -899,9 +898,7 @@ class AttendanceCharts extends StatelessWidget {
             for (final status in AttendanceStatus.values)
               Chip(
                 avatar: Icon(status.icon, color: status.color),
-                label: Text(
-                  '${status.label} ${records.where((row) => row['status_absensi'] == status.name).length}',
-                ),
+                label: Text('${status.label} ${countOf(records, {status})}'),
               ),
           ],
         ),

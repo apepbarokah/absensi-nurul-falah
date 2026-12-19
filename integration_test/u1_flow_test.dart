@@ -1,15 +1,13 @@
 import 'package:absensi_nurul_falah/app_shell.dart';
 import 'package:absensi_nurul_falah/auth_service.dart';
+import 'package:absensi_nurul_falah/features/school_api.dart';
 import 'package:absensi_nurul_falah/login_screen.dart';
 import 'package:absensi_nurul_falah/main.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 Future<void> waitFor(WidgetTester tester, Finder finder) async {
   final timeout = DateTime.now().add(const Duration(seconds: 20));
@@ -24,27 +22,16 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  testWidgets('Firebase emulator: empat peran, guard, notifikasi dan profil', (
+  testWidgets('Server demo: empat peran, guard, notifikasi dan profil', (
     tester,
   ) async {
-    const host = String.fromEnvironment(
-      'FIREBASE_TEST_HOST',
-      defaultValue: '10.0.2.2',
+    final config = await backendConfig();
+    final supabase = await Supabase.initialize(
+      url: config.url,
+      publishableKey: config.key,
     );
-    const project = 'demo-absensi-u1';
-    final app = await Firebase.initializeApp(
-      name: 'u1-test',
-      options: FirebaseOptions(
-        apiKey: 'fake-key',
-        appId: kIsWeb ? '1:123:web:123' : '1:123:android:123',
-        messagingSenderId: '123',
-        projectId: project,
-      ),
-    );
-    final firebaseAuth = FirebaseAuth.instanceFor(app: app);
-    await firebaseAuth.useAuthEmulator(host, 9099);
-    final auth = AuthService(app: app);
-    auth.db.useFirestoreEmulator(host, 8080);
+    final auth = AuthService(supabase.client);
+    await auth.authChanges.first; // Tunggu pemulihan sesi lama selesai.
     await auth.signOut();
 
     tester.view.devicePixelRatio = 1;
@@ -80,16 +67,16 @@ void main() {
     );
 
     for (final (username, name, role, expectedMenu, summary) in [
-      ('admin', 'Admin', 'admin', 'Data Master', 'Data sekolah'),
-      ('guru', 'Guru', 'guru', 'Absensi QR', 'Kehadiran sesi terakhir'),
-      ('siswa', 'Siswa', 'siswa', 'Pindai QR', 'Status kehadiran hari ini'),
+      ('admin', 'Pak Arif', 'admin', 'Data Master', 'Data sekolah'),
+      ('guru', 'Bu Rani', 'guru', 'Absensi QR', 'Kehadiran sesi terakhir'),
       (
-        'kepsek',
-        'Kepala Sekolah',
-        'kepala_sekolah',
-        'Rekap',
-        'Kehadiran hari ini',
+        'siswa',
+        'Bagas Pratama',
+        'siswa',
+        'Pindai QR',
+        'Status kehadiran hari ini',
       ),
+      ('kepsek', 'Bu Dewi', 'kepala_sekolah', 'Rekap', 'Kehadiran hari ini'),
     ]) {
       await signIn(username);
       await waitFor(tester, find.text('Halo, $name'));
@@ -117,12 +104,9 @@ void main() {
           '/admin/beranda',
         );
         await expectLater(
-          auth.db
-              .collection('notifikasi')
-              .doc('3')
-              .get(const GetOptions(source: Source.server)),
+          auth.api.call('jadwalSaya'),
           throwsA(
-            isA<FirebaseException>().having(
+            isA<SchoolError>().having(
               (error) => error.code,
               'kode',
               'permission-denied',
@@ -167,7 +151,7 @@ void main() {
       router().go('/$role/profil');
       await tester.pumpAndSettle();
       if (role == 'guru' || role == 'siswa') {
-        await waitFor(tester, find.text('XI Uji'));
+        await waitFor(tester, find.text('XI IPA'));
       }
       if (role == 'siswa') {
         final change = find.text('Ganti kata sandi');
@@ -193,11 +177,7 @@ void main() {
         await tester.ensureVisible(save);
         await tester.tap(save);
         await waitFor(tester, find.text('Kata sandi berhasil diganti.'));
-        await auth.changePassword(
-          firebaseAuth.currentUser!,
-          'sandiBaru123',
-          'ujiSandi123',
-        );
+        await auth.changePassword('sandiBaru123', 'ujiSandi123');
       }
       final signOut = find.text('Keluar');
       await waitFor(tester, signOut);

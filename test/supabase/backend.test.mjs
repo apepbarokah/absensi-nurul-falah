@@ -1,0 +1,263 @@
+// Menguji skema SQL dan Edge Function asli di PostgreSQL tertanam.
+import assert from 'node:assert/strict';
+import { kunciPublik, kunciServer, nyalakan } from './server.mjs';
+import { isiData, sandiDemo } from './seed.mjs';
+
+const s = await nyalakan({ port: 0 });
+const sql = async (teks, nilai) => (await s.db.query(teks, nilai)).rows;
+async function minta(jalur, token = kunciPublik, isi, method = isi === undefined ? 'GET' : 'POST') {
+  const r = await fetch(s.url + jalur, { method, headers: { apikey: kunciPublik, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: isi === undefined ? undefined : JSON.stringify(isi) });
+  const teks = await r.text();
+  return { ok: r.ok, status: r.status, isi: teks && JSON.parse(teks) };
+}
+async function login(username, password = sandiDemo, harus = true) {
+  const r = await minta('/auth/v1/token?grant_type=password', undefined, { email: username + '@absensi.local', password });
+  assert.equal(r.ok, harus, username + ' ' + JSON.stringify(r.isi));
+  return r.isi.access_token;
+}
+async function panggil(nama, token, data = {}, kodeGagal) {
+  const akun = ['buatAkun', 'kelolaAkun'].includes(nama);
+  const r = await minta(akun ? '/functions/v1/kelola-akun' : '/rest/v1/rpc/' + nama, token, akun ? { nama, data } : { data });
+  if (kodeGagal) {
+    assert.equal(r.ok, false, nama + ' seharusnya ditolak');
+    assert.equal(r.isi.hint ?? r.isi.kode, kodeGagal, nama + ' ' + JSON.stringify(r.isi));
+    return r.isi;
+  }
+  assert.ok(r.ok, nama + ' ' + JSON.stringify(r.isi));
+  return r.isi;
+}
+const uji = async (nama, kerja) => { await kerja(); console.log('  ok  ' + nama); };
+
+try {
+  await isiData(s.url, kunciServer);
+  const [admin, guru, guru2, siswa, siswaLain, kepsek, nonaktif] = await Promise.all(
+    ['admin', 'guru', 'guru2', 'siswa', 'siswa3', 'kepsek', 'nonaktif'].map((n) => login(n)));
+  const hariIni = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  // Jadwal sepanjang hari pada tanggal hari ini agar tes bisa dijalankan kapan saja.
+  const slot = async (id, kelas = 'uji') => {
+    await sql(`insert into jadwal(id, id_kelas, id_guru, id_mapel, hari, tanggal_jadwal, jam_mulai, jam_selesai)
+      values ($1, $2, 'uji', 'matematika', extract(dow from $3::date), $3, '00:00', '23:59')`, [id, kelas, hariIni]);
+    return id;
+  };
+  const tabel = ['users', 'kelas', 'mata_pelajaran', 'siswa', 'guru', 'jadwal', 'sesi_absensi', 'absensi', 'notifikasi'];
+
+  await uji('semua tabel tertutup untuk publik dan pengguna aplikasi', async () => {
+    for (const t of tabel) for (const token of [kunciPublik, siswa, guru, admin]) {
+      assert.equal((await minta('/rest/v1/' + t, token)).status, 403, t);
+      assert.equal((await minta('/rest/v1/' + t, token, [t === 'users' ? { uid: crypto.randomUUID() } : { id: crypto.randomUUID() }])).status, 403, t);
+    }
+  });
+  await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
+    const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
+    assert.equal(semua.length, 25);
+    for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
+    for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
+    const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
+      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) order by 1`);
+    assert.deepEqual(bocor.map((b) => b.proname), ['baca_lampiran', 'kelola_lampiran', 'lampiran_dipakai']);
+  });
+  await uji('akun nonaktif dan peran yang salah ditolak', async () => {
+    assert.deepEqual(await panggil('profilSaya', nonaktif), { status: 'nonaktif' });
+    for (const n of ['berandaData', 'jadwalSaya', 'rekapAbsensi', 'notifikasiSaya']) await panggil(n, nonaktif, {}, 'permission-denied');
+    for (const n of ['dataMaster', 'simpanMaster', 'imporSiswa']) for (const t of [guru, siswa, kepsek]) await panggil(n, t, { jenis: 'siswa' }, 'permission-denied');
+    for (const t of [guru, siswa, kepsek]) await panggil('buatAkun', t, {}, 'permission-denied');
+    await panggil('berandaData', siswa, {}, 'permission-denied');
+    await panggil('ringkasanAbsensi', guru, {}, 'permission-denied');
+    assert.equal((await panggil('profilSaya', siswa)).kelas, 'XI IPA');
+  });
+  await uji('data master: cari, halaman, simpan, bentrok, hapus, impor', async () => {
+    for (const jenis of ['siswa', 'guru', 'kelas', 'mata_pelajaran', 'jadwal', 'users']) assert.ok((await panggil('dataMaster', admin, { jenis })).rows.length, jenis);
+    assert.equal((await panggil('dataMaster', admin, { jenis: 'siswa', cari: '1234567890' })).rows[0].id, 'uji');
+    const h1 = await panggil('dataMaster', admin, { jenis: 'jadwal' });
+    const h2 = await panggil('dataMaster', admin, { jenis: 'jadwal', cursor: h1.next });
+    assert.equal(new Set([...h1.rows, ...h2.rows].map((r) => r.id)).size, 36);
+    assert.equal(h2.next, null);
+    const j = h1.rows[0];
+    await panggil('simpanMaster', admin, { jenis: 'jadwal', nilai: { ...j, hari: String(j.hari) } }, 'already-exists');
+    await panggil('simpanMaster', admin, { jenis: 'jadwal', id: j.id, nilai: { ...j, hari: String(j.hari) } });
+    await panggil('simpanMaster', admin, { jenis: 'jadwal', nilai: { ...j, hari: '1', jam_mulai: '20:00', jam_selesai: '19:00' } }, 'invalid-argument');
+    await panggil('hapusMaster', admin, { jenis: 'kelas', id: 'uji' }, 'failed-precondition');
+    const k = await panggil('simpanMaster', admin, { jenis: 'kelas', nilai: { nama_kelas: 'Kelas uji', jurusan: 'IPA', tingkat: 'XI' } });
+    await panggil('simpanMaster', admin, { jenis: 'kelas', id: k.id, nilai: { nama_kelas: 'Kelas diubah', jurusan: 'IPS', tingkat: 'XI' } });
+    assert.equal((await panggil('dataMaster', admin, { jenis: 'kelas', cari: 'diubah' })).rows.length, 1);
+    await panggil('hapusMaster', admin, { jenis: 'kelas', id: k.id });
+    await panggil('hapusMaster', admin, { jenis: 'kelas', id: k.id }, 'not-found');
+    await panggil('simpanMaster', admin, { jenis: 'kelas', id: k.id, nilai: { nama_kelas: 'a', jurusan: 'b', tingkat: 'c' } }, 'not-found');
+    await panggil('simpanMaster', admin, { jenis: 'guru', id: 'uji', nilai: { nip: '9876543210', nama_guru: 'Bu Rani', id_mapel_1: 'kimia' } }, 'failed-precondition');
+    const baru = { nisn: '8000000001', nama_siswa: 'Siswa Excel', id_kelas: 'xi-b', jenis_kelamin: 'P' };
+    await panggil('imporSiswa', admin, { rows: [baru, { ...baru, nisn: '123' }] }, 'invalid-argument');
+    assert.equal((await panggil('imporSiswa', admin, { rows: [baru] })).jumlah, 1);
+    await panggil('imporSiswa', admin, { rows: [baru] }, 'already-exists');
+    await panggil('simpanMaster', admin, { jenis: 'siswa', nilai: baru }, 'already-exists');
+  });
+  await uji('akun: buat, reset, nonaktif, aktif, dan batal bersih saat gagal', async () => {
+    const a = await panggil('buatAkun', admin, { nama: 'Calon', username: 'calon.uji', role: 'kepala_sekolah', password: 'awalSandi123' });
+    await login('calon.uji', 'awalSandi123');
+    await panggil('buatAkun', admin, { nama: 'Calon', username: 'calon.uji', role: 'admin', password: 'awalSandi123' }, 'already-exists');
+    const { password } = await panggil('kelolaAkun', admin, { id: a.uid, aksi: 'reset' });
+    await login('calon.uji', 'awalSandi123', false);
+    const lama = await login('calon.uji', password);
+    await panggil('kelolaAkun', admin, { id: a.uid, aksi: 'nonaktif' });
+    await login('calon.uji', password, false);
+    await panggil('berandaData', lama, {}, 'permission-denied');
+    await panggil('kelolaAkun', admin, { id: a.uid, aksi: 'aktif' });
+    await login('calon.uji', password);
+    await panggil('buatAkun', admin, { nama: 'X', username: 'gagal.uji', role: 'siswa', profil: 'uji', password: 'awalSandi123' }, 'failed-precondition');
+    assert.equal((await sql("select 1 from auth.users where email like 'gagal.uji%'")).length, 0);
+    await panggil('buatAkun', admin, { nama: 'Rana', username: 'rana.uji', role: 'siswa', profil: 'rana', password: 'awalSandi123' });
+    assert.equal((await panggil('profilSaya', await login('rana.uji', 'awalSandi123'))).id_kelas, 'uji');
+    const [{ uid }] = await sql("select uid from users where username = 'admin'");
+    await panggil('kelolaAkun', admin, { id: uid, aksi: 'nonaktif' }, 'failed-precondition');
+  });
+  await uji('sesi QR: putar token, pindai, konfirmasi, lampiran, tutup', async () => {
+    await panggil('buatSesi', guru2, { id_jadwal: await slot('tes-a'), durasi: 10, batas: 5 }, 'permission-denied');
+    const { id_sesi, token } = await panggil('buatSesi', guru, { id_jadwal: 'tes-a', durasi: 10, batas: 5 });
+    await panggil('buatSesi', guru, { id_jadwal: 'tes-a', durasi: 10, batas: 5 }, 'already-exists');
+    const tutupAwal = (await panggil('daftarHadir', guru, { id_sesi })).session.jam_ditutup;
+    assert.equal((await panggil('tambahWaktuSesi', guru, { id_sesi })).jam_ditutup, tutupAwal + 300000);
+    await sql("update private.sesi_rahasia set diputar = now() - interval '10.01 seconds' where id_sesi = $1", [id_sesi]);
+    const putar = await panggil('tokenSesi', guru, { id_sesi });
+    assert.notEqual(putar.token, token);
+    assert.equal(putar.refreshAfterMs, 10000);
+    await panggil('tokenSesi', siswa, { id_sesi }, 'permission-denied');
+    await panggil('tokenSesi', guru2, { id_sesi }, 'permission-denied');
+    const qr = { id_sesi, token: putar.token };
+    await panggil('validasiQr', siswa, { id_sesi, token }); // Token lama masih dalam masa toleransi.
+    await panggil('validasiQr', siswaLain, qr, 'permission-denied');
+    await panggil('validasiQr', siswa, { ...qr, token: 'salah' }, 'invalid-argument');
+    const pindai = await panggil('validasiQr', siswa, qr);
+    assert.equal(pindai.status, 'hadir');
+    assert.equal(pindai.mapel, 'Matematika');
+    await sql("update private.sesi_rahasia set diputar = now() - interval '13 seconds', token_lama_sampai = now() where id_sesi = $1", [id_sesi]);
+    await panggil('validasiQr', siswa, qr, 'invalid-argument');
+    const bukti = { id_sesi, bukti_pindai: pindai.bukti_pindai };
+    await panggil('konfirmasiAbsensi', siswaLain, bukti, 'invalid-argument');
+    assert.equal((await panggil('konfirmasiAbsensi', siswa, bukti)).status, 'hadir');
+    const ulang = await panggil('konfirmasiAbsensi', siswa, bukti, 'already-exists');
+    assert.equal(JSON.parse(ulang.details).status, 'hadir');
+
+    const path = id_sesi + '/nara/' + 'a1'.repeat(16);
+    const unggah = (p, t, tipe = 'application/pdf') => fetch(s.url + '/storage/v1/object/lampiran/' + p, { method: 'POST', body: '%PDF-1.4', headers: { Authorization: 'Bearer ' + t, 'Content-Type': tipe } });
+    assert.equal((await unggah(path, siswa)).ok, false);
+    assert.equal((await unggah(path, guru2)).ok, false);
+    assert.equal((await unggah(id_sesi + '/sari/' + 'a1'.repeat(16), guru)).ok, false);
+    assert.equal((await unggah(path, guru, 'text/html')).ok, false);
+    const izin = { id_sesi, id_siswa: 'nara', status: 'izin', keterangan: 'Izin contoh', lampiran: { path, name: 'izin.pdf', type: 'application/pdf' } };
+    await panggil('inputIzinSakit', guru, izin, 'invalid-argument');
+    assert.equal((await unggah(path, guru)).ok, true);
+    await panggil('inputIzinSakit', guru, { ...izin, id_siswa: 'rana' }, 'invalid-argument');
+    await panggil('inputIzinSakit', guru, izin);
+    await panggil('inputIzinSakit', guru2, izin, 'permission-denied');
+    assert.equal((await panggil('bukaLampiran', guru, { id: id_sesi + '_nara' })).path, path);
+    await panggil('bukaLampiran', siswaLain, { id: id_sesi + '_nara' }, 'permission-denied');
+    const ambil = (t) => fetch(s.url + '/storage/v1/object/lampiran/' + path, { headers: { Authorization: 'Bearer ' + t } });
+    assert.equal(await (await ambil(await login('siswa2'))).text(), '%PDF-1.4');
+    for (const t of [siswa, siswaLain, guru2, kunciPublik]) assert.equal((await ambil(t)).ok, false);
+    const hapus = (t) => minta('/storage/v1/object/lampiran', t, { prefixes: [path] }, 'DELETE');
+    assert.deepEqual((await hapus(guru)).isi, []); // Berkas yang dipakai tidak bisa dihapus.
+    assert.equal((await panggil('simpanAbsensiManual', guru, { id_sesi, id_siswa: 'nara', status: 'sakit', keterangan: 'Tetap', })).hapus_lampiran, null);
+    assert.equal((await panggil('simpanAbsensiManual', guru, { id_sesi, id_siswa: 'nara', status: 'hadir' })).hapus_lampiran, path);
+    assert.equal((await hapus(guru)).isi.length, 1);
+
+    await panggil('tutupSesi', guru2, { id_sesi }, 'permission-denied');
+    assert.equal((await panggil('tutupSesi', guru, { id_sesi })).alpa, 3);
+    const akhir = await panggil('daftarHadir', guru, { id_sesi });
+    assert.equal(akhir.session.status_sesi, 'ditutup');
+    assert.ok(akhir.rows.every((r) => r.dikunci && r.status_absensi));
+    await panggil('inputIzinSakit', guru, { id_sesi, id_siswa: 'nara', status: 'sakit', keterangan: 'Uji' }, 'failed-precondition');
+    await panggil('validasiQr', siswa, { id_sesi, token: 'apa-saja' }, 'invalid-argument');
+    assert.equal((await sql('select 1 from private.sesi_rahasia where id_sesi = $1', [id_sesi])).length, 0);
+  });
+  await uji('terlambat, kedaluwarsa, tutup otomatis, dan kiriman ganda', async () => {
+    const t = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-b'), durasi: 10, batas: 5 });
+    await sql("update sesi_absensi set batas_tepat_waktu = now() - interval '1 minute' where id = $1", [t.id_sesi]);
+    assert.equal((await panggil('validasiQr', siswa, t)).status, 'terlambat');
+    const dua = await Promise.all([1, 2].map(() => minta('/rest/v1/rpc/konfirmasiAbsensi', siswa, { data: t })));
+    assert.equal(dua.filter((r) => r.ok).length, 1);
+    assert.equal(dua.find((r) => !r.ok).isi.hint, 'already-exists');
+    await sql("update sesi_absensi set jam_ditutup = now() - interval '1 second' where id = $1", [t.id_sesi]);
+    await panggil('validasiQr', siswa, t, 'deadline-exceeded');
+    await sql('select private.tutup_kedaluwarsa()');
+    assert.equal((await sql('select status_sesi from sesi_absensi where id = $1', [t.id_sesi]))[0].status_sesi, 'ditutup');
+    const u = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-c'), durasi: 5, batas: 5 });
+    await sql("update sesi_absensi set jam_ditutup = now() - interval '1 second' where id = $1", [u.id_sesi]);
+    const daftar = await panggil('daftarHadir', guru, { id_sesi: u.id_sesi });
+    assert.ok(daftar.rows.every((r) => r.status_absensi === 'alpa' && r.dikunci));
+    await sql(`insert into jadwal(id, id_kelas, id_guru, id_mapel, hari, tanggal_jadwal, jam_mulai, jam_selesai)
+      values ('besok', 'uji', 'uji', 'matematika', extract(dow from $1::date + 1), $1::date + 1, '00:00', '23:59')`, [hariIni]);
+    await panggil('buatSesi', guru, { id_jadwal: 'besok', durasi: 5, batas: 5 }, 'failed-precondition');
+  });
+  await uji('absensi manual', async () => {
+    const m = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-d'), mode: 'manual' });
+    assert.equal(m.token, null);
+    const d = { id_sesi: m.id_sesi };
+    await panggil('tokenSesi', guru, d, 'failed-precondition');
+    assert.ok(!(await panggil('sesiSaya', siswa)).rows.some((r) => r.id === m.id_sesi));
+    assert.ok((await panggil('sesiSaya', guru)).rows.some((r) => r.id === m.id_sesi));
+    await panggil('simpanAbsensiManual', siswa, { ...d, id_siswa: 'uji', status: 'hadir' }, 'permission-denied');
+    await panggil('simpanAbsensiManual', guru, { ...d, id_siswa: 'sari', status: 'alpa' }, 'not-found');
+    await panggil('simpanAbsensiManual', guru, { ...d, id_siswa: 'uji', status: 'izin' }, 'invalid-argument');
+    await panggil('inputIzinSakit', admin, { ...d, id_siswa: 'uji', status: 'hadir' }, 'invalid-argument');
+    await panggil('simpanAbsensiManual', guru, { ...d, id_siswa: 'uji', status: 'hadir' });
+    await panggil('inputIzinSakit', admin, { ...d, id_siswa: 'nara', status: 'sakit', keterangan: 'Sakit' });
+    assert.equal((await panggil('tutupSesi', guru, d)).alpa, 3);
+  });
+  await uji('rekap hanya sesuai cakupan dan filter', async () => {
+    const r1 = await panggil('rekapAbsensi', siswa);
+    assert.ok(r1.catatan.length && r1.catatan.every((c) => c[1] === 'uji'));
+    const r2 = await panggil('rekapAbsensi', guru);
+    assert.ok(Object.values(r2.sesi).length && Object.values(r2.sesi).every((x) => x.id_kelas === 'uji'));
+    assert.ok(Object.values((await panggil('rekapAbsensi', guru2)).sesi).every((x) => x.id_kelas !== 'uji'));
+    assert.equal(new Set(Object.values((await panggil('rekapAbsensi', kepsek)).sesi).map((x) => x.id_kelas)).size, 6);
+    assert.ok((await panggil('rekapAbsensi', admin, { status: ['izin'], kelas: 'uji' })).catatan.every((c) => c[2] === 'izin'));
+    assert.equal(Object.keys((await panggil('rekapAbsensi', guru, { sesi_terakhir: true })).sesi).length, 1);
+    await panggil('rekapAbsensi', admin, { dari: '2026-02-30' }, 'invalid-argument');
+    await panggil('daftarHadir', guru2, { id_sesi: 'contoh-a-' + hariIni }, 'permission-denied');
+    assert.equal((await panggil('filterRekap', admin)).kelas.length, 6);
+    assert.ok((await panggil('filterRekap', siswa)).kelas.every((k) => k.id === 'uji'));
+  });
+  await uji('notifikasi hanya milik sendiri', async () => {
+    const a = await panggil('notifikasiSaya', admin);
+    assert.ok(!a.rows.some((n) => n.judul === 'Notifikasi privat guru'));
+    await panggil('tandaiDibaca', siswa, { id: a.rows[0].id });
+    const jumlah = (await panggil('profilSaya', admin)).belum_dibaca;
+    await panggil('tandaiDibaca', admin, { id: a.rows[0].id });
+    assert.equal((await panggil('profilSaya', admin)).belum_dibaca, jumlah - 1);
+    await panggil('tandaiDibaca', admin);
+    assert.equal((await panggil('profilSaya', admin)).belum_dibaca, 0);
+  });
+  await uji('skema aman dijalankan ulang dan data tetap', async () => {
+    const [{ n }] = await sql('select count(*)::int as n from absensi');
+    await s.db.exec(s.sql);
+    assert.equal((await sql('select count(*)::int as n from absensi'))[0].n, n);
+    assert.equal((await minta('/rest/v1/siswa', admin)).status, 403);
+  });
+  await uji('data sebesar satu semester: 210 siswa, sekitar 160 ribu catatan', async () => {
+    await sql(`insert into siswa(id, nisn, nama_siswa, jenis_kelamin, id_kelas)
+      select 'besar-' || i, (7000000000 + i)::text, 'Siswa ' || i, 'L', (array['uji','xi-b','x-ipa','x-ips','xii-ipa','xii-ips'])[i % 6 + 1] from generate_series(1, 210) i`);
+    await sql(`insert into sesi_absensi(id, id_kelas, id_guru, id_mapel, tanggal, jam_dibuka, batas_tepat_waktu, jam_ditutup, status_sesi)
+      select 'besar-' || k.id || '-' || h || '-' || j, k.id, 'guru-b', 'bahasa', $1::date - h, now() - h * interval '1 day', now(), now(), 'ditutup'
+      from kelas k, generate_series(1, 130) h, generate_series(1, 6) j where k.nama_kelas <> 'Kelas uji'`, [hariIni]);
+    await sql(`insert into absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, dikunci) select s.id || '_' || w.id, s.id, w.id, 'hadir', 'sistem', true
+      from sesi_absensi s join siswa w on w.id_kelas = s.id_kelas and w.id like 'besar-%' where s.id like 'besar-%'`);
+    await s.db.exec('analyze');
+    const mundur = (n) => new Date(Date.parse(hariIni) - n * 86400000).toISOString().slice(0, 10);
+    const waktu = async (label, nama, token, data) => {
+      const awal = Date.now(); const hasil = await panggil(nama, token, data);
+      const ms = Date.now() - awal;
+      console.log(`        ${label}: ${ms} ms, ${Math.round(JSON.stringify(hasil).length / 1024)} KB`);
+      assert.ok(ms < 8000, label);
+      return hasil;
+    };
+    await waktu('beranda', 'berandaData', kepsek);
+    await waktu('ringkasan semester', 'ringkasanAbsensi', kepsek, { dari: mundur(130) });
+    const bulan = await waktu('rekap sebulan semua kelas', 'rekapAbsensi', admin, { dari: mundur(30) });
+    assert.ok(bulan.catatan.length > 37000);
+    await waktu('rekap semester satu kelas', 'rekapAbsensi', admin, { dari: mundur(130), kelas: 'uji' });
+    await panggil('rekapAbsensi', admin, { dari: mundur(130) }, 'resource-exhausted');
+  });
+  console.log('Semua tes backend lulus.');
+} finally {
+  await s.matikan();
+}

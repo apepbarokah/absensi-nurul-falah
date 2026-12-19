@@ -39,7 +39,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     if (_student || _teacher) {
       _timer = Timer.periodic(const Duration(seconds: 20), (_) {
-        if (mounted) _refresh();
+        if (mounted) _update();
       });
     }
   }
@@ -55,25 +55,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final today = dateKey(_now);
     final result = await Future.wait([
       widget.api.call((_student || _teacher) ? 'jadwalSaya' : 'berandaData'),
-      widget.api.call('rekapAbsensi', {
-        'dari': _teacher
-            ? past
-            : _student
-            ? dateKey(DateTime.utc(_now.year, _now.month))
-            : (_principal
-                  ? (_semester
-                        ? dateKey(
-                            DateTime.utc(_now.year, _now.month <= 6 ? 1 : 7),
-                          )
-                        : past)
-                  : dateKey(_now.subtract(const Duration(days: 6)))),
-        'sampai': today,
-      }),
+      widget.api.call(
+        _student || _teacher ? 'rekapAbsensi' : 'ringkasanAbsensi',
+        {
+          if (_teacher) 'sesi_terakhir': true,
+          'dari': _teacher
+              ? past
+              : _student
+              ? dateKey(DateTime.utc(_now.year, _now.month))
+              : (_principal
+                    ? (_semester
+                          ? dateKey(
+                              DateTime.utc(_now.year, _now.month <= 6 ? 1 : 7),
+                            )
+                          : past)
+                    : dateKey(_now.subtract(const Duration(days: 6)))),
+          'sampai': today,
+        },
+      ),
       if (_student || _teacher) widget.api.call('sesiSaya'),
     ]);
     return {
       ...result.first,
       'records': rows(result[1]),
+      'students': rows({'rows': result[1]['siswa']}),
       if (result.length == 3) 'sessions': rows(result[2]),
     };
   }
@@ -81,6 +86,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _refresh() => setState(() {
     _future = _load();
   });
+
+  /// Pembaruan berkala. Data terakhir tetap tampil jika jaringan terganggu.
+  Future<void> _update() async {
+    final current = _future;
+    try {
+      final result = await _load();
+      if (mounted && identical(current, _future)) {
+        setState(() {
+          _future = SynchronousFuture(result);
+        });
+      }
+    } catch (_) {}
+  }
+
   Widget _stat(String title, String count, IconData icon, {Color? accent}) =>
       StatCard(label: title, value: count, icon: icon, accent: accent);
   Widget _grid(List<Widget> cards) => LayoutBuilder(
@@ -140,15 +159,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             row['status_sesi'] == 'aktif' &&
             (row['jam_ditutup'] as num) > DateTime.now().millisecondsSinceEpoch,
       );
-      final recent = _recent(records);
-      final todayRecord = _recent(today).firstOrNull;
+      // Admin dan kepala sekolah menerima ringkasan tanpa waktu per siswa.
+      final detailed = _student || _teacher;
+      final recent = detailed ? _recent(records) : <RowData>[];
+      final todayRecord = detailed ? _recent(today).firstOrNull : null;
       final studentStatus =
           parseStatus(todayRecord?['status_absensi'])?.label ?? 'Belum absen';
       final studentClass = valueOf(
         todayRecord ?? recent.firstOrNull ?? {},
         'kelas',
       );
-      final latestSession = records.isEmpty ? <RowData>[] : _last(records);
+      final latestSession = recent.isEmpty ? <RowData>[] : _last(records);
       final totals = data['totals'] as List?;
       final num present = _teacher
           ? latestSession.where((row) {
@@ -422,7 +443,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     for (final state in AttendanceStatus.values)
                       _stat(
                         state.label,
-                        '${today.where((row) => row['status_absensi'] == state.name).length}',
+                        '${countOf(today, {state})}',
                         state.icon,
                         accent: state.color,
                       ),
@@ -491,7 +512,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 api: widget.api,
                                 id: valueOf(session, 'id'),
                                 role: widget.account.role,
-                                uid: widget.account.user.uid,
+                                uid: widget.account.uid,
                               ),
                             ),
                           ),
@@ -540,7 +561,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     onChanged: (value) => setState(() => _class = value ?? ''),
                   ),
                   for (final entry in grouped(
-                    records
+                    (data['students'] as List<RowData>)
                         .where(
                           (row) => _class.isEmpty || row['kelas'] == _class,
                         )
@@ -618,8 +639,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 TextSpan(
                   children: [
                     TextSpan(
-                      text:
-                          '${records.where((row) => row['status_absensi'] == status.name).length} ',
+                      text: '${countOf(records, {status})} ',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     TextSpan(text: status.label),

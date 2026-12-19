@@ -7,9 +7,7 @@ import 'core/widgets/school_logo.dart';
 import 'features/attendance_screen.dart';
 import 'features/dashboard_screen.dart';
 import 'features/master_screen.dart';
-import 'features/push_settings.dart';
 import 'features/report_screen.dart';
-import 'features/school_api.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
 
@@ -88,13 +86,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  late final _api = SchoolApi(widget.auth.db);
-  late final _unread =
-      userNotifications(widget.auth.db, widget.account.user.uid)
-          .where('dibaca', isEqualTo: false)
-          .limit(100)
-          .snapshots()
-          .map((event) => event.size);
+  late final _api = widget.auth.api;
 
   void _open(String path) => context.go('/${widget.account.role.code}/$path');
 
@@ -120,8 +112,8 @@ class _AppShellState extends State<AppShell> {
         signOut: widget.signOut,
       ),
       'notifikasi' => NotificationsScreen(
-        db: widget.auth.db,
-        uid: account.user.uid,
+        api: _api,
+        onChanged: widget.auth.refreshAccount,
       ),
       'data-master' when widget.detail == null => ListView(
         padding: const EdgeInsets.all(24),
@@ -187,11 +179,9 @@ class _AppShellState extends State<AppShell> {
             ? null
             : BackButton(onPressed: () => _open('data-master')),
         actions: [
-          if (widget.section == 'notifikasi') PushSettingsButton(api: _api),
-          StreamBuilder(
-            stream: _unread,
-            builder: (context, snapshot) {
-              final count = snapshot.data ?? 0;
+          Builder(
+            builder: (context) {
+              final count = account.unread;
               return IconButton(
                 tooltip: count == 0
                     ? 'Notifikasi'

@@ -2,9 +2,9 @@ import 'package:absensi_nurul_falah/app_shell.dart';
 import 'package:absensi_nurul_falah/auth_service.dart';
 import 'package:absensi_nurul_falah/core/app_theme.dart';
 import 'package:absensi_nurul_falah/login_screen.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
 void main() {
   test('Peran hanya dapat membuka tujuan miliknya', () {
@@ -45,7 +45,10 @@ void main() {
               submitted = true;
               expect(username, 'uji');
               expect(password, ' sandi asli ');
-              throw FirebaseAuthException(code: 'wrong-password');
+              throw const AuthException(
+                'Invalid login credentials',
+                code: 'invalid_credentials',
+              );
             },
           ),
         ),

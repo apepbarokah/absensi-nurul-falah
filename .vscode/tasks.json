@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Siapkan Firebase demo - HP via USB",
+      "label": "Siapkan demo Supabase - HP via USB",
       "type": "process",
       "command": "powershell.exe",
       "args": [
@@ -10,7 +10,7 @@
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        "${workspaceFolder}/scripts/run-demo.ps1",
+        "${workspaceFolder}/scripts/demo-supabase.ps1",
         "-PrepareOnly",
         "-Target",
         "Phone",
@@ -20,7 +20,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Siapkan Firebase demo - Android Emulator",
+      "label": "Siapkan demo Supabase - Android Emulator",
       "type": "process",
       "command": "powershell.exe",
       "args": [
@@ -28,7 +28,7 @@
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        "${workspaceFolder}/scripts/run-demo.ps1",
+        "${workspaceFolder}/scripts/demo-supabase.ps1",
         "-PrepareOnly",
         "-Target",
         "Emulator",
@@ -38,7 +38,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Siapkan Firebase demo - Web Chrome",
+      "label": "Siapkan demo Supabase - Web Chrome",
       "type": "process",
       "command": "powershell.exe",
       "args": [
@@ -46,7 +46,7 @@
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        "${workspaceFolder}/scripts/run-demo.ps1",
+        "${workspaceFolder}/scripts/demo-supabase.ps1",
         "-PrepareOnly",
         "-Target",
         "Web"

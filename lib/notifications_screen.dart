@@ -1,17 +1,11 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/widgets/app_widgets.dart';
+import 'features/school_api.dart';
 
-typedef NotificationDocument = QueryDocumentSnapshot<Map<String, dynamic>>;
-
-Query<Map<String, dynamic>> userNotifications(
-  FirebaseFirestore db,
-  String uid,
-) => db.collection('notifikasi').where('uid_penerima', isEqualTo: uid);
-
-String formatWib(Timestamp stamp) {
-  final date = stamp.toDate().toUtc().add(const Duration(hours: 7));
+String formatWib(num stamp) {
+  final date = toWib(stamp);
   const months = [
     'Jan',
     'Feb',
@@ -31,40 +25,41 @@ String formatWib(Timestamp stamp) {
 }
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.db, required this.uid});
-  final FirebaseFirestore db;
-  final String uid;
+  const NotificationsScreen({super.key, required this.api, this.onChanged});
+  final SchoolApi api;
+  final VoidCallback? onChanged;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  static const _pageSize = 20;
-  final _cursors = <NotificationDocument>[];
   final _updating = <String>{};
-  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream;
+  int _page = 0;
   bool _markingAll = false;
+  late Future<RowData> _future = _load();
 
-  Query<Map<String, dynamic>> get _inbox =>
-      userNotifications(widget.db, widget.uid);
+  Future<RowData> _load() =>
+      widget.api.call('notifikasiSaya', {'halaman': _page});
 
-  @override
-  void initState() {
-    super.initState();
-    _listen();
-  }
+  void _open(int page) => setState(() {
+    _page = page;
+    _future = _load();
+  });
 
-  void _listen() {
-    var page = _inbox.orderBy('waktu', descending: true);
-    if (_cursors.isNotEmpty) page = page.startAfterDocument(_cursors.last);
-    _stream = page.limit(_pageSize + 1).snapshots();
-  }
-
-  Future<void> _markRead(NotificationDocument item) async {
-    setState(() => _updating.add(item.id));
+  Future<void> _mark([String? id]) async {
+    setState(() => id == null ? _markingAll = true : _updating.add(id));
     try {
-      await item.reference.update({'dibaca': true});
+      await widget.api.call('tandaiDibaca', {'id': ?id});
+      final result = await _load();
+      widget.onChanged?.call();
+      if (!mounted) return;
+      setState(() {
+        _future = SynchronousFuture(result);
+      });
+      if (id == null) {
+        showAppSnackbar(context, 'Semua notifikasi ditandai dibaca.');
+      }
     } catch (_) {
       if (mounted) {
         showAppSnackbar(
@@ -74,57 +69,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _updating.remove(item.id));
-    }
-  }
-
-  Future<void> _markAll() async {
-    setState(() => _markingAll = true);
-    try {
-      final unread = _inbox.where('dibaca', isEqualTo: false).limit(100);
-      while (true) {
-        final page = await unread.get(const GetOptions(source: Source.server));
-        if (page.docs.isEmpty) break;
-        final batch = widget.db.batch();
-        for (final item in page.docs) {
-          batch.update(item.reference, {'dibaca': true});
-        }
-        await batch.commit();
-        if (!mounted || page.docs.length < 100) break;
-      }
       if (mounted) {
-        showAppSnackbar(context, 'Semua notifikasi ditandai dibaca.');
+        setState(() => id == null ? _markingAll = false : _updating.remove(id));
       }
-    } catch (_) {
-      if (mounted) {
-        showAppSnackbar(
-          context,
-          'Gagal menandai semua notifikasi. Coba lagi.',
-          error: true,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _markingAll = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder(
-      stream: _stream,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SkeletonList();
-        }
-        if (snapshot.hasError) {
-          return ErrorState(
-            message:
-                'Notifikasi gagal dimuat. Periksa koneksi atau hubungi admin.',
-            onRetry: () => setState(_listen),
-          );
-        }
-        final docs = snapshot.data?.docs ?? [];
-        if (docs.isEmpty && _cursors.isEmpty) {
+    return FeatureData(
+      future: _future,
+      onRetry: () => _open(_page),
+      builder: (data) {
+        final items = rows(data);
+        final more = data['lanjut'] == true;
+        if (items.isEmpty && _page == 0) {
           return const EmptyState(
             icon: Icons.notifications_none,
             title: 'Belum ada notifikasi.',
@@ -139,19 +98,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: TextButton(
                 onPressed: _markingAll || _updating.isNotEmpty
                     ? null
-                    : _markAll,
+                    : () => _mark(),
                 child: Text(
                   _markingAll ? 'Sedang menandai…' : 'Tandai semua dibaca',
                 ),
               ),
             ),
-            for (final doc in docs.take(_pageSize)) ...[
+            for (final item in items) ...[
               Card(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border(
                       left: BorderSide(
-                        color: doc.data()['dibaca'] == false
+                        color: item['dibaca'] == false
                             ? theme.colorScheme.primary
                             : Colors.transparent,
                         width: 3,
@@ -164,23 +123,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       vertical: 8,
                     ),
                     title: Text(
-                      doc.data()['judul'] as String? ?? 'Notifikasi',
+                      item['judul'] as String? ?? 'Notifikasi',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: doc.data()['dibaca'] == false
+                        color: item['dibaca'] == false
                             ? theme.colorScheme.primary
                             : null,
                       ),
                     ),
                     subtitle: Text(
                       [
-                        if (doc.data()['isi'] case final String content)
-                          content,
-                        if (doc.data()['waktu'] case final Timestamp stamp)
+                        if (item['isi'] case final String content) content,
+                        if (item['waktu'] case final num stamp)
                           formatWib(stamp),
                       ].join('\n'),
                     ),
-                    leading: doc.data()['dibaca'] == false
+                    leading: item['dibaca'] == false
                         ? CircleAvatar(
                             backgroundColor: theme.colorScheme.primaryContainer,
                             child: Icon(
@@ -192,37 +150,27 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           )
                         : const Icon(Icons.notifications_none),
                     onTap:
-                        doc.data()['dibaca'] != false ||
+                        item['dibaca'] != false ||
                             _markingAll ||
-                            _updating.contains(doc.id)
+                            _updating.contains(item['id'])
                         ? null
-                        : () => _markRead(doc),
+                        : () => _mark(valueOf(item, 'id')),
                   ),
                 ),
               ),
               const SizedBox(height: 8),
             ],
-            if (_cursors.isNotEmpty || docs.length > _pageSize)
+            if (_page > 0 || more)
               Wrap(
                 alignment: WrapAlignment.end,
                 spacing: 8,
                 children: [
                   TextButton(
-                    onPressed: _cursors.isEmpty
-                        ? null
-                        : () => setState(() {
-                            _cursors.removeLast();
-                            _listen();
-                          }),
+                    onPressed: _page == 0 ? null : () => _open(_page - 1),
                     child: const Text('Sebelumnya'),
                   ),
                   TextButton(
-                    onPressed: docs.length <= _pageSize
-                        ? null
-                        : () => setState(() {
-                            _cursors.add(docs[_pageSize - 1]);
-                            _listen();
-                          }),
+                    onPressed: more ? () => _open(_page + 1) : null,
                     child: const Text('Berikutnya'),
                   ),
                 ],
