@@ -1,9 +1,0 @@
-rules_version = '2';
-service firebase.storage {
-  match /b/{bucket}/o {
-    // Lampiran hanya diakses melalui callable yang memeriksa cakupan absensi.
-    match /{allPaths=**} {
-      allow read, write: if false;
-    }
-  }
-}

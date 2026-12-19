@@ -47,11 +47,13 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Firebase Emulator Suite
+/android/key.properties
+
+# Sisa lokal demo Firebase lama, boleh dihapus
 /firebase-debug.log
 /firestore-debug.log
 /.firebase-demo/
-/android/key.properties
+/functions/
 
 # Supabase demo lokal
 /test/supabase/node_modules/

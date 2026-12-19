@@ -1,6 +1,6 @@
 // Mengisi data contoh lewat API Supabase. Jangan jalankan pada database sekolah.
 import { fileURLToPath } from 'node:url';
-import { demoSubjectFor, demoSubjects } from '../firebase/demo_subjects.mjs';
+import { demoSubjectFor, demoSubjects } from './demo_subjects.mjs';
 
 const nama = ['Alya Putri','Bagas Pratama','Citra Maharani','Dimas Saputra','Elsa Nabila','Fajar Ramadhan','Gita Ananda','Hana Safitri',
   'Iqbal Prasetyo','Jihan Aulia','Kirana Dewi','Lukman Hakim','Maya Lestari','Naufal Rizky','Nisa Rahma','Oki Hartanto','Putri Amelia',
