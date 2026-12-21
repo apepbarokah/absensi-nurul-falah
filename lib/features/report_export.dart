@@ -107,6 +107,52 @@ Future<Uint8List> createAttendancePdf(
   return document.save();
 }
 
+Uint8List createGateExcel(
+  List<RowData> data, {
+  required String from,
+  required String until,
+}) {
+  final workbook = Excel.createExcel();
+  final sheet = workbook['Absensi gerbang'];
+  sheet.appendRow([
+    TextCellValue('Periode'),
+    TextCellValue(from),
+    TextCellValue(until),
+  ]);
+  sheet.appendRow(
+    const [
+      'Tanggal',
+      'Nama siswa',
+      'NISN',
+      'Kelas',
+      'Status',
+      'Jam datang',
+      'Jam pulang',
+      'Terlambat (menit)',
+      'Keterangan',
+    ].map(TextCellValue.new).toList(),
+  );
+  for (final row in data) {
+    sheet.appendRow([
+      TextCellValue(valueOf(row, 'tanggal')),
+      TextCellValue(valueOf(row, 'siswa')),
+      TextCellValue(valueOf(row, 'nisn')),
+      TextCellValue(valueOf(row, 'kelas')),
+      TextCellValue(
+        parseStatus(row['status_absensi'])?.label ?? 'Tanpa catatan',
+      ),
+      TextCellValue(clockWib(row['jam_datang'])),
+      TextCellValue(clockWib(row['jam_pulang'])),
+      IntCellValue((row['menit_terlambat'] as num?)?.toInt() ?? 0),
+      TextCellValue(valueOf(row, 'keterangan')),
+    ]);
+  }
+  workbook.delete('Sheet1');
+  final bytes = workbook.encode();
+  if (bytes == null) throw StateError('Excel gagal dibuat.');
+  return Uint8List.fromList(bytes);
+}
+
 Uint8List createAttendanceExcel(
   List<RowData> data, {
   required String from,

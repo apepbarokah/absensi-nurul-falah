@@ -6,6 +6,7 @@ import 'auth_service.dart';
 import 'core/widgets/school_logo.dart';
 import 'features/attendance_screen.dart';
 import 'features/dashboard_screen.dart';
+import 'features/gate_screen.dart';
 import 'features/master_screen.dart';
 import 'features/report_screen.dart';
 import 'notifications_screen.dart';
@@ -37,6 +38,8 @@ List<Destination> destinationsFor(AppRole role) => [
       icon: Icons.bar_chart,
     ),
   },
+  if (role == AppRole.admin || role == AppRole.kepalaSekolah)
+    (path: 'gerbang', label: 'Gerbang', icon: Icons.sensor_door_outlined),
   if (role == AppRole.admin || role == AppRole.guru)
     (path: 'rekap', label: 'Rekap', icon: Icons.bar_chart),
   if (role == AppRole.siswa)
@@ -140,6 +143,10 @@ class _AppShellState extends State<AppShell> {
       ),
       'buat-qr' => TeacherScreen(api: _api, account: account),
       'scan-qr' => StudentScanner(api: _api, onHistory: () => _open('riwayat')),
+      'gerbang' => GateScreen(
+        api: _api,
+        admin: account.role == AppRole.admin,
+      ),
       'rekap' => ReportScreen(api: _api, account: account),
       'riwayat' => ReportScreen(api: _api, account: account, student: true),
       _ => const SizedBox.shrink(),

@@ -1,0 +1,881 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../core/widgets/app_widgets.dart';
+import '../core/widgets/responsive_data.dart';
+import 'report_export.dart';
+import 'school_api.dart';
+
+String _clock(Object? value) => clockWib(value).replaceAll(' WIB', '');
+String _dotted(Object? time) => '$time'.replaceAll(':', '.');
+
+/// Absensi gerbang harian. Kepala sekolah hanya melihat rekapnya.
+class GateScreen extends StatefulWidget {
+  const GateScreen({super.key, required this.api, required this.admin});
+  final SchoolApi api;
+  final bool admin;
+  @override
+  State<GateScreen> createState() => _GateScreenState();
+}
+
+class _GateScreenState extends State<GateScreen> {
+  DateTime _date = toWib();
+  late Future<RowData> _future = _load();
+  final _search = TextEditingController();
+  Timer? _poll;
+  String? _kind;
+  String _filter = '';
+  String _class = '';
+  int _limit = 30;
+  bool _busy = false;
+  bool _polling = false;
+
+  bool get _today => dateKey(_date) == dateKey(toWib());
+
+  Future<RowData> _load() =>
+      widget.api.call('rekapGerbang', {'dari': dateKey(_date)});
+
+  void _refresh() => setState(() {
+    _future = _load();
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Pembaruan berkala. Data terakhir tetap tampil jika jaringan terganggu.
+  Future<void> _update() async {
+    if (_polling || !_today) return;
+    _polling = true;
+    final current = _future;
+    try {
+      final result = await _load();
+      if (mounted && identical(current, _future)) {
+        setState(() {
+          _future = SynchronousFuture(result);
+        });
+      }
+    } catch (_) {
+      // Dicoba lagi pada putaran berikutnya.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final now = toWib();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(now.year - 4),
+      lastDate: DateTime(now.year, now.month, now.day),
+    );
+    if (picked == null || !mounted) return;
+    _date = picked;
+    _limit = 30;
+    _refresh();
+  }
+
+  Future<void> _export() async {
+    final now = toWib();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 4),
+      lastDate: DateTime(now.year, now.month, now.day),
+    );
+    if (range == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final from = dateKey(range.start);
+      final until = dateKey(range.end);
+      final result = await widget.api.call('rekapGerbang', {
+        'dari': from,
+        'sampai': until,
+        if (_class.isNotEmpty) 'kelas': _class,
+      });
+      final data = rows(result);
+      if (!mounted) return;
+      if (data.isEmpty) {
+        showAppSnackbar(context, 'Belum ada catatan pada rentang ini.');
+        return;
+      }
+      final bytes = createGateExcel(data, from: from, until: until);
+      final anchor = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              bytes,
+              name: 'gerbang-$from.xlsx',
+              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ),
+          ],
+          fileNameOverrides: ['gerbang-$from.xlsx'],
+          sharePositionOrigin: anchor == null
+              ? null
+              : anchor.localToGlobal(Offset.zero) & anchor.size,
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        showAppSnackbar(
+          context,
+          error is SchoolError ? apiError(error) : 'Ekspor gagal. Coba lagi.',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _settings(RowData settings) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) =>
+          _GateSettingsDialog(api: widget.api, settings: settings),
+    );
+    if (saved == true && mounted) {
+      showAppSnackbar(context, 'Jam gerbang disimpan.');
+      _refresh();
+    }
+  }
+
+  Future<void> _edit(RowData row) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) =>
+          _GateDialog(api: widget.api, row: row, date: dateKey(_date)),
+    );
+    if (saved == true && mounted) _refresh();
+  }
+
+  Future<void> _markAbsent(int missing) async {
+    final confirm = await confirmAction(
+      context,
+      title: 'Tandai sisanya Alpa?',
+      message:
+          '$missing siswa tanpa catatan pada ${_shortDate(_date)} akan dicatat Alpa. Anda tetap dapat mengubahnya satu per satu.',
+      action: 'Tandai Alpa',
+    );
+    if (!confirm || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await widget.api.call('tandaiAlpaGerbang', {
+        'tanggal': dateKey(_date),
+      });
+      if (!mounted) return;
+      showAppSnackbar(context, '${result['alpa']} siswa dicatat Alpa.');
+      _refresh();
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _shortDate(DateTime date) =>
+      dateKey(date).split('-').reversed.join('/');
+
+  static bool _matches(RowData row, String filter) => switch (filter) {
+    '' => true,
+    'belum' => row['status_absensi'] == null,
+    'belum_pulang' => row['jam_datang'] != null && row['jam_pulang'] == null,
+    'pulang' => row['jam_pulang'] != null,
+    _ => row['status_absensi'] == filter,
+  };
+
+  @override
+  Widget build(BuildContext context) => FeatureData(
+    keepPrevious: true,
+    future: _future,
+    onRetry: _refresh,
+    builder: (data) {
+      final settings = Map<String, dynamic>.from(data['pengaturan'] as Map);
+      final now = toWib().toIso8601String().substring(11, 16);
+      final arrivalClosed =
+          !_today || now.compareTo(valueOf(settings, 'datang_tutup')) >= 0;
+      final kind = _kind ?? (arrivalClosed ? 'pulang' : 'datang');
+      final all = rows(data);
+      final classes = <String, String>{
+        for (final row in all) valueOf(row, 'id_kelas'): valueOf(row, 'kelas'),
+      };
+      final inClass = all
+          .where((row) => _class.isEmpty || row['id_kelas'] == _class)
+          .toList();
+      final query = _search.text.trim().toLowerCase();
+      final shown = inClass
+          .where(
+            (row) =>
+                _matches(row, _filter) &&
+                (query.isEmpty ||
+                    valueOf(row, 'siswa').toLowerCase().contains(query) ||
+                    valueOf(row, 'nisn').contains(query)),
+          )
+          .toList();
+      final missing = all.where((row) => _matches(row, 'belum')).length;
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SectionHeader('Absensi gerbang'),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _pickDate,
+                icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                label: Text(_shortDate(_date)),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _export,
+                icon: const Icon(Icons.table_chart_outlined, size: 16),
+                label: const Text('Ekspor Excel'),
+              ),
+              if (widget.admin)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _settings(settings),
+                  icon: const Icon(Icons.schedule, size: 16),
+                  label: const Text('Atur jam'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (widget.admin && _today) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final entry in const {
+                          'datang': 'QR Datang',
+                          'pulang': 'QR Pulang',
+                        }.entries)
+                          ChoiceChip(
+                            label: Text(entry.value),
+                            selected: kind == entry.key,
+                            onSelected: (_) =>
+                                setState(() => _kind = entry.key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    GateQr(
+                      key: ValueKey('$kind $settings'),
+                      api: widget.api,
+                      kind: kind,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      kind == 'datang'
+                          ? 'Dibuka ${_dotted(settings['datang_mulai'])}–${_dotted(settings['datang_tutup'])} WIB. Terlambat setelah ${_dotted(settings['datang_batas'])}.'
+                          : 'Dibuka ${_dotted(settings['pulang_mulai'])}–${_dotted(settings['pulang_tutup'])} WIB.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final entry in {
+                '': 'Semua',
+                for (final status in AttendanceStatus.values)
+                  status.name: status.label,
+                'belum': _today ? 'Belum datang' : 'Tanpa catatan',
+                'pulang': 'Sudah pulang',
+                'belum_pulang': 'Belum absen pulang',
+              }.entries)
+                ChoiceChip(
+                  label: Text(
+                    '${entry.value} ${inClass.where((row) => _matches(row, entry.key)).length}',
+                  ),
+                  selected: _filter == entry.key,
+                  onSelected: (_) => setState(() {
+                    _filter = entry.key;
+                    _limit = 30;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: classes.containsKey(_class) ? _class : '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Kelas'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Semua kelas'),
+                    ),
+                    for (final entry in classes.entries)
+                      DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _class = value ?? '';
+                    _limit = 30;
+                  }),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  decoration: const InputDecoration(labelText: 'Cari siswa'),
+                  onChanged: (_) => setState(() => _limit = 30),
+                ),
+              ),
+            ],
+          ),
+          if (widget.admin && missing > 0 && arrivalClosed)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _markAbsent(missing),
+                  child: Text('Tandai $missing siswa tersisa Alpa'),
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          if (shown.isEmpty)
+            const EmptyState(
+              icon: Icons.groups_outlined,
+              title: 'Tidak ada siswa untuk pilihan ini.',
+            ),
+          for (final row in shown.take(_limit))
+            Card(
+              child: ListTile(
+                leading: parseStatus(row['status_absensi']) == null
+                    ? const Icon(Icons.person_outline)
+                    : StatusChip(status: parseStatus(row['status_absensi'])!),
+                title: Text(valueOf(row, 'siswa')),
+                subtitle: Text(_detail(row)),
+                trailing: widget.admin
+                    ? IconButton(
+                        tooltip: 'Ubah catatan ${valueOf(row, 'siswa')}',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: _busy ? null : () => _edit(row),
+                      )
+                    : null,
+              ),
+            ),
+          if (shown.length > _limit)
+            TextButton(
+              onPressed: () => setState(() => _limit += 30),
+              child: Text('Tampilkan ${shown.length - _limit} siswa lagi'),
+            ),
+        ],
+      );
+    },
+  );
+
+  static String _detail(RowData row) {
+    final lateMinutes = (row['menit_terlambat'] as num?)?.toInt() ?? 0;
+    return [
+      valueOf(row, 'kelas'),
+      if (row['jam_datang'] != null)
+        'Datang ${_clock(row['jam_datang'])}${lateMinutes > 0 ? ' (telat $lateMinutes menit)' : ''}',
+      if (row['jam_datang'] != null) 'Pulang ${_clock(row['jam_pulang'])}',
+      valueOf(row, 'keterangan'),
+    ].where((part) => part.isNotEmpty).join(' · ');
+  }
+}
+
+/// QR gerbang yang terus berganti mengikuti jeda dari server.
+class GateQr extends StatefulWidget {
+  const GateQr({super.key, required this.api, required this.kind});
+  final SchoolApi api;
+  final String kind;
+  @override
+  State<GateQr> createState() => _GateQrState();
+}
+
+class _GateQrState extends State<GateQr> {
+  final _code = ValueNotifier<String?>(null);
+  final _message = ValueNotifier<String>('Menyiapkan QR…');
+  Timer? _timer;
+  bool _awake = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_rotate());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_wake(false));
+    _code.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _wake(bool enabled) async {
+    if (_awake == enabled) return;
+    _awake = enabled;
+    try {
+      await WakelockPlus.toggle(enable: enabled);
+    } catch (_) {}
+  }
+
+  Future<void> _rotate() async {
+    var wait = 2000;
+    try {
+      final result = await widget.api.call('tokenGerbang', {
+        'jenis': widget.kind,
+      });
+      if (!mounted) return;
+      wait = (result['refreshAfterMs'] as num?)?.toInt() ?? 5000;
+      _code.value = jsonEncode({
+        'gerbang': widget.kind,
+        'token': result['token'],
+      });
+      unawaited(_wake(true));
+    } catch (error) {
+      if (!mounted) return;
+      _code.value = null;
+      _message.value = apiError(error);
+      // Gerbang belum buka atau sudah tutup, jadi cukup diperiksa sesekali.
+      if (error is SchoolError && error.code == 'failed-precondition') {
+        wait = 20000;
+        unawaited(_wake(false));
+      }
+    }
+    if (mounted) {
+      _timer = Timer(Duration(milliseconds: wait), () => unawaited(_rotate()));
+    }
+  }
+
+  Widget _live(double size) => ValueListenableBuilder<String?>(
+    valueListenable: _code,
+    builder: (context, code, child) => code != null
+        ? QrDisplay(data: code, size: size)
+        : ValueListenableBuilder<String>(
+            valueListenable: _message,
+            builder: (context, message, child) => Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(message, textAlign: TextAlign.center),
+            ),
+          ),
+  );
+
+  Future<void> _fullscreen() => showDialog<void>(
+    context: context,
+    builder: (context) => Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.kind == 'datang' ? 'Absen datang' : 'Absen pulang',
+          ),
+        ),
+        body: Center(
+          child: LayoutBuilder(
+            builder: (context, box) =>
+                _live(math.min(box.maxWidth, box.maxHeight) * .85),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _copy() async {
+    final code = _code.value;
+    if (code == null) return;
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) showAppSnackbar(context, 'Kode demo disalin.');
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      _live(230),
+      Wrap(
+        spacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          TextButton(
+            onPressed: _fullscreen,
+            child: const Text('Tampilkan layar penuh'),
+          ),
+          if (demoMode)
+            TextButton(
+              onPressed: _copy,
+              child: const Text('Salin kode demo'),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+/// Ringkasan datang dan pulang hari ini di beranda siswa.
+class GateStudentCard extends StatelessWidget {
+  const GateStudentCard({super.key, required this.data, required this.onScan});
+  final RowData data;
+  final VoidCallback onScan;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = Map<String, dynamic>.from(data['pengaturan'] as Map);
+    final today = data['hari_ini'] is Map
+        ? Map<String, dynamic>.from(data['hari_ini'] as Map)
+        : <String, dynamic>{};
+    final status = parseStatus(today['status_absensi']);
+    final lateMinutes = (today['menit_terlambat'] as num?)?.toInt() ?? 0;
+    final absent = status != null && today['jam_datang'] == null;
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.sensor_door_outlined),
+        title: Text(
+          absent
+              ? 'Hari ini tercatat ${status.label}'
+              : 'Datang ${_clock(today['jam_datang'])} · Pulang ${_clock(today['jam_pulang'])}',
+        ),
+        subtitle: Text(
+          absent
+              ? valueOf(today, 'keterangan')
+              : lateMinutes > 0
+              ? 'Terlambat $lateMinutes menit'
+              : 'Datang ${_dotted(settings['datang_mulai'])}–${_dotted(settings['datang_batas'])}, pulang ${_dotted(settings['pulang_mulai'])}–${_dotted(settings['pulang_tutup'])} WIB',
+        ),
+        trailing: absent || today['jam_pulang'] != null
+            ? null
+            : TextButton(onPressed: onScan, child: const Text('Pindai')),
+      ),
+    );
+  }
+}
+
+Future<String?> _pickTime(BuildContext context, String? current) async {
+  final parts = (current ?? '07:00').split(':');
+  final picked = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay(
+      hour: int.parse(parts.first),
+      minute: int.parse(parts.last),
+    ),
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+      child: child ?? const SizedBox.shrink(),
+    ),
+  );
+  if (picked == null) return null;
+  return '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+}
+
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.onClear,
+  });
+  final String label;
+  final String? value;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(label),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton(
+          onPressed: onChanged == null
+              ? null
+              : () async {
+                  final picked = await _pickTime(context, value);
+                  if (picked != null) onChanged!(picked);
+                },
+          child: Text(value == null ? 'Pilih jam' : _dotted(value)),
+        ),
+        if (value != null && onClear != null)
+          IconButton(
+            onPressed: onChanged == null ? null : onClear,
+            tooltip: 'Kosongkan $label',
+            icon: const Icon(Icons.close),
+          ),
+      ],
+    ),
+  );
+}
+
+class _GateDialog extends StatefulWidget {
+  const _GateDialog({required this.api, required this.row, required this.date});
+  final SchoolApi api;
+  final RowData row;
+  final String date;
+  @override
+  State<_GateDialog> createState() => _GateDialogState();
+}
+
+class _GateDialogState extends State<_GateDialog> {
+  late final _note = TextEditingController(
+    text: valueOf(widget.row, 'keterangan'),
+  );
+  late String _status = switch (widget.row['status_absensi']) {
+    'izin' => 'izin',
+    'sakit' => 'sakit',
+    'alpa' => 'alpa',
+    _ => 'datang',
+  };
+  late String? _arrival =
+      _time(widget.row['jam_datang']) ??
+      (widget.date == dateKey(toWib())
+          ? toWib().toIso8601String().substring(11, 16)
+          : null);
+  late String? _leave = _time(widget.row['jam_pulang']);
+  String? _error;
+  bool _busy = false;
+
+  static String? _time(Object? value) =>
+      value is num ? toWib(value).toIso8601String().substring(11, 16) : null;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.call('simpanGerbang', {
+        'id_siswa': widget.row['id_siswa'],
+        'tanggal': widget.date,
+        'status': _status,
+        if (_status == 'datang') 'jam_datang': _arrival,
+        if (_status == 'datang') 'jam_pulang': _leave,
+        'keterangan': _note.text,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = apiError(error);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(valueOf(widget.row, 'siswa')),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _status,
+          decoration: const InputDecoration(labelText: 'Status'),
+          items: [
+            for (final entry in {
+              'datang': 'Datang',
+              'izin': 'Izin',
+              'sakit': 'Sakit',
+              'alpa': 'Alpa',
+              if (widget.row['status_absensi'] != null)
+                'belum': 'Hapus catatan',
+            }.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+          ],
+          onChanged: _busy
+              ? null
+              : (value) => setState(() {
+                  _status = value ?? _status;
+                  _error = null;
+                }),
+        ),
+        if (_status == 'datang') ...[
+          _TimeTile(
+            label: 'Jam datang',
+            value: _arrival,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _arrival = value),
+          ),
+          _TimeTile(
+            label: 'Jam pulang',
+            value: _leave,
+            onChanged: _busy ? null : (value) => setState(() => _leave = value),
+            onClear: () => setState(() => _leave = null),
+          ),
+        ],
+        if (_status != 'belum')
+          TextField(
+            controller: _note,
+            enabled: !_busy,
+            decoration: InputDecoration(
+              labelText: _status == 'izin' || _status == 'sakit'
+                  ? 'Keterangan *'
+                  : 'Keterangan',
+              helperText: _status == 'datang'
+                  ? 'Wajib diisi jika pulang lebih awal.'
+                  : null,
+            ),
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : _save,
+        child: Text(_busy ? 'Menyimpan…' : 'Simpan'),
+      ),
+    ],
+  );
+}
+
+class _GateSettingsDialog extends StatefulWidget {
+  const _GateSettingsDialog({required this.api, required this.settings});
+  final SchoolApi api;
+  final RowData settings;
+  @override
+  State<_GateSettingsDialog> createState() => _GateSettingsDialogState();
+}
+
+class _GateSettingsDialogState extends State<_GateSettingsDialog> {
+  static const _labels = {
+    'datang_mulai': 'Datang dibuka',
+    'datang_batas': 'Batas tepat waktu',
+    'datang_tutup': 'Datang ditutup',
+    'pulang_mulai': 'Pulang dibuka',
+    'pulang_tutup': 'Pulang ditutup',
+  };
+  late final Map<String, String> _times = {
+    for (final key in _labels.keys) key: valueOf(widget.settings, key),
+  };
+  late final Set<int> _days = {
+    for (final day in widget.settings['hari_aktif'] as List)
+      (day as num).toInt(),
+  };
+  String? _error;
+  bool _busy = false;
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.call('simpanPengaturanGerbang', {
+        ..._times,
+        'hari_aktif': _days.toList()..sort(),
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = apiError(error);
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Atur jam gerbang'),
+    scrollable: true,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in _labels.entries)
+          _TimeTile(
+            label: entry.value,
+            value: _times[entry.key],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _times[entry.key] = value),
+          ),
+        const SizedBox(height: 8),
+        const Text('Hari sekolah'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final day in const [1, 2, 3, 4, 5, 6, 0])
+              FilterChip(
+                label: Text(weekdays[day]),
+                selected: _days.contains(day),
+                onSelected: _busy
+                    ? null
+                    : (selected) => setState(
+                        () => selected ? _days.add(day) : _days.remove(day),
+                      ),
+              ),
+          ],
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.pop(context),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: _busy ? null : _save,
+        child: Text(_busy ? 'Menyimpan…' : 'Simpan'),
+      ),
+    ],
+  );
+}

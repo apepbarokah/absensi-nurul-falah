@@ -1,29 +1,22 @@
 {
   "version": "0.2.0",
   "configurations": [
-    {
-      "name": "Absensi Demo - HP via USB",
-      "request": "launch",
-      "type": "dart",
-      "program": "lib/main.dart",
-      "deviceId": "f262a5a6",
-      "preLaunchTask": "Siapkan demo Supabase - HP via USB"
-    },
-    {
-      "name": "Absensi Demo - Android Emulator",
-      "request": "launch",
-      "type": "dart",
-      "program": "lib/main.dart",
-      "deviceId": "emulator-5554",
-      "preLaunchTask": "Siapkan demo Supabase - Android Emulator"
-    },
-    {
-      "name": "Absensi Demo - Web Chrome",
+    
+        {
+      "name": "Absensi Online - Web Chrome",
       "request": "launch",
       "type": "dart",
       "program": "lib/main.dart",
       "deviceId": "chrome",
-      "preLaunchTask": "Siapkan demo Supabase - Web Chrome"
-    }
+      "toolArgs": ["--dart-define-from-file=config/supabase.json"]
+    },
+    {
+      "name": "Absensi Online - HP via USB",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "f262a5a6",
+      "toolArgs": ["--dart-define-from-file=config/supabase.json"]
+    },
   ]
 }

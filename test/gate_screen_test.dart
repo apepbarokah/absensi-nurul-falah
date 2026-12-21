@@ -1,0 +1,164 @@
+import 'package:absensi_nurul_falah/core/app_theme.dart';
+import 'package:absensi_nurul_falah/core/widgets/responsive_data.dart';
+import 'package:absensi_nurul_falah/features/attendance_screen.dart';
+import 'package:absensi_nurul_falah/features/gate_screen.dart';
+import 'package:absensi_nurul_falah/features/report_export.dart';
+import 'package:absensi_nurul_falah/features/school_api.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _settings = {
+  'datang_mulai': '06:00',
+  'datang_batas': '07:00',
+  'datang_tutup': '09:00',
+  'pulang_mulai': '14:00',
+  'pulang_tutup': '15:00',
+  'hari_aktif': [1, 2, 3, 4, 5, 6],
+};
+final _arrived = DateTime.utc(2026, 12, 21, 0, 10).millisecondsSinceEpoch;
+
+class _FakeApi implements SchoolApi {
+  final calls = <(String, RowData)>[];
+
+  @override
+  Future<RowData> call(String name, [RowData data = const {}]) async {
+    calls.add((name, data));
+    return switch (name) {
+      'tokenGerbang' => {'token': 'token-uji', 'refreshAfterMs': 5000},
+      'pindaiGerbang' => {
+        'gerbang': 'datang',
+        'status': 'terlambat',
+        'menit_terlambat': 10,
+        'waktu': _arrived,
+      },
+      'rekapGerbang' => {
+        'pengaturan': _settings,
+        'rows': [
+          {
+            'tanggal': '2026-12-21',
+            'id_siswa': 'a',
+            'siswa': 'Alya Putri',
+            'nisn': '9900000001',
+            'id_kelas': 'x-ipa',
+            'kelas': 'X IPA',
+            'status_absensi': 'terlambat',
+            'jam_datang': _arrived,
+            'menit_terlambat': 10,
+            'keterangan': '',
+          },
+          {
+            'tanggal': '2026-12-21',
+            'id_siswa': 'b',
+            'siswa': 'Bagas Pratama',
+            'nisn': '9900000002',
+            'id_kelas': 'x-ipa',
+            'kelas': 'X IPA',
+          },
+        ],
+      },
+      _ => {'ok': true},
+    };
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> _show(WidgetTester tester, Widget child, double width) async {
+  await tester.binding.setSurfaceSize(Size(width, 2400));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: child),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
+void main() {
+  for (final width in [360.0, 1366.0]) {
+    testWidgets('Admin melihat QR dan daftar di lebar ${width.toInt()} px', (
+      tester,
+    ) async {
+      final api = _FakeApi();
+      await _show(tester, GateScreen(api: api, admin: true), width);
+      final qr = tester.widget<QrDisplay>(find.byType(QrDisplay));
+      expect(qr.data, contains('"token":"token-uji"'));
+      expect(find.text('Alya Putri'), findsOneWidget);
+      expect(find.textContaining('Datang 07.10 (telat 10 menit)'), findsOne);
+      expect(find.text('Terlambat 1'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ubah catatan Bagas Pratama'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jam datang'), findsOneWidget);
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      final saved = api.calls.firstWhere((call) => call.$1 == 'simpanGerbang');
+      expect(saved.$2['id_siswa'], 'b');
+      expect(saved.$2['status'], 'datang');
+      await tester.tap(find.text('Atur jam'));
+      await tester.pumpAndSettle();
+      expect(find.text('Batas tepat waktu'), findsOneWidget);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('Kepala sekolah hanya melihat rekap', (tester) async {
+    final api = _FakeApi();
+    await _show(tester, GateScreen(api: api, admin: false), 800);
+    expect(find.text('Alya Putri'), findsOneWidget);
+    expect(find.text('Atur jam'), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
+    expect(api.calls.any((call) => call.$1 == 'tokenGerbang'), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Kode gerbang langsung tercatat', (tester) async {
+    final api = _FakeApi();
+    await _show(tester, StudentScanner(api: api, onHistory: () {}), 400);
+    await tester.enterText(
+      find.byType(TextField),
+      '{"gerbang":"datang","token":"token-uji"}',
+    );
+    await tester.tap(find.text('Periksa kode demo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Absen datang berhasil: Terlambat'), findsOneWidget);
+    expect(find.textContaining('Terlambat 10 menit'), findsOneWidget);
+    expect(api.calls.single.$1, 'pindaiGerbang');
+  });
+
+  testWidgets('Kartu siswa menampilkan jam datang', (tester) async {
+    await _show(
+      tester,
+      GateStudentCard(
+        data: {
+          'pengaturan': _settings,
+          'hari_ini': {
+            'status_absensi': 'terlambat',
+            'jam_datang': _arrived,
+            'menit_terlambat': 10,
+          },
+        },
+        onScan: () {},
+      ),
+      400,
+    );
+    expect(find.text('Datang 07.10 · Pulang —'), findsOneWidget);
+    expect(find.text('Terlambat 10 menit'), findsOneWidget);
+  });
+
+  test('Excel gerbang dapat dibuat', () async {
+    final data = rows(await _FakeApi().call('rekapGerbang'));
+    final bytes = createGateExcel(
+      data,
+      from: '2026-12-21',
+      until: '2026-12-21',
+    );
+    expect(bytes, isNotEmpty);
+  });
+}

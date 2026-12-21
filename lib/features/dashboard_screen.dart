@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../auth_service.dart';
 import '../core/widgets/app_widgets.dart';
 import 'attendance_screen.dart';
+import 'gate_screen.dart';
 import 'report_screen.dart';
 import 'school_api.dart';
 
@@ -74,12 +75,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         },
       ),
       if (_student || _teacher) widget.api.call('sesiSaya'),
+      if (_student) widget.api.call('gerbangSaya'),
     ]);
     return {
       ...result.first,
       'records': rows(result[1]),
       'students': rows({'rows': result[1]['siswa']}),
-      if (result.length == 3) 'sessions': rows(result[2]),
+      if (result.length >= 3) 'sessions': rows(result[2]),
+      if (result.length == 4) 'gate': result[3],
     };
   }
 
@@ -204,6 +207,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 14),
           if (_student) ...[
+            GateStudentCard(
+              data: data['gate'] as RowData,
+              onScan: () => widget.open('scan-qr'),
+            ),
+            const SizedBox(height: 10),
             _DashboardHighlights(
               overview: _OverviewCard(
                 label: 'Status kehadiran hari ini',
@@ -334,6 +342,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: Icons.people_outline,
               ),
               actions: [
+                _quick(
+                  'gerbang',
+                  Icons.sensor_door_outlined,
+                  'Absensi gerbang',
+                  'Tampilkan QR datang dan pulang',
+                ),
                 _quick(
                   'data-master/siswa',
                   Icons.people_outline,

@@ -645,7 +645,9 @@ class _SessionScreenState extends State<SessionScreen> {
                         valueOf(row, 'id'),
                       ),
                 subtitle: Text(
-                  row['keterangan'] == null
+                  row['status_absensi'] == null && row['jam_datang'] != null
+                      ? '${valueOf(row, 'nisn')} · Datang ${clockWib(row['jam_datang'])}'
+                      : row['keterangan'] == null
                       ? valueOf(row, 'nisn')
                       : valueOf(row, 'keterangan'),
                 ),
@@ -936,12 +938,12 @@ class _StudentScannerState extends State<StudentScanner> {
     if (_busy || _preview != null || _result != null) return;
     try {
       final data = jsonDecode(raw);
-      if (data is! Map ||
-          data['id_sesi'] is! String ||
-          data['token'] is! String) {
+      if (data is! Map || data['token'] is! String) {
         throw const FormatException();
       }
-      _code = {'id_sesi': data['id_sesi'], 'token': data['token']};
+      final key = data['gerbang'] is String ? 'gerbang' : 'id_sesi';
+      if (data[key] is! String) throw const FormatException();
+      _code = {key: data[key], 'token': data['token']};
     } catch (_) {
       setState(() {
         _showCamera = false;
@@ -951,6 +953,8 @@ class _StudentScannerState extends State<StudentScanner> {
     }
     await _send();
   }
+
+  bool get _gate => _code?['gerbang'] != null;
 
   Future<void> _send({bool confirm = false}) async {
     if (_busy || _code == null) return;
@@ -962,12 +966,17 @@ class _StudentScannerState extends State<StudentScanner> {
     });
     try {
       final data = await widget.api.call(
-        confirm ? 'konfirmasiAbsensi' : 'validasiQr',
+        _gate
+            ? 'pindaiGerbang'
+            : confirm
+            ? 'konfirmasiAbsensi'
+            : 'validasiQr',
         _code!,
       );
       if (mounted) {
         setState(() {
-          if (confirm) {
+          // Absen gerbang langsung tercatat tanpa konfirmasi agar antrean cepat.
+          if (confirm || _gate) {
             _result = data;
           } else {
             _preview = data;
@@ -994,17 +1003,20 @@ class _StudentScannerState extends State<StudentScanner> {
     if (_error case final Object error) {
       final code = error is SchoolError ? error.code : 'invalid';
       final message = error is FormatException
-          ? 'QR tidak valid. Pindai QR yang ditampilkan guru.'
+          ? 'QR tidak valid. Pindai QR dari guru atau gerbang sekolah.'
           : apiError(error);
       final details = error is SchoolError ? error.details : null;
       return EmptyState(
         icon: Icons.error_outline,
         title: message,
         detail: details is Map && details['stamp'] != null
-            ? '${parseStatus(details['status'])?.label ?? ''} · ${clockWib(details['stamp'])}'
+            ? [
+                ?parseStatus(details['status'])?.label,
+                clockWib(details['stamp']),
+              ].join(' · ')
             : null,
         action: FilledButton(
-          onPressed: code == 'already-exists'
+          onPressed: code == 'already-exists' && !_gate
               ? widget.onHistory
               : ([
                       'unavailable',
@@ -1016,7 +1028,7 @@ class _StudentScannerState extends State<StudentScanner> {
               ? () => _send(confirm: _confirmFailure)
               : _reset,
           child: Text(switch (code) {
-            'already-exists' => 'Lihat riwayat',
+            'already-exists' => _gate ? 'Selesai' : 'Lihat riwayat',
             'permission-denied' || 'failed-precondition' => 'Kembali',
             'unavailable' ||
             'network-request-failed' ||
@@ -1030,17 +1042,27 @@ class _StudentScannerState extends State<StudentScanner> {
     if (_result case final RowData result) {
       return EmptyState(
         icon: Icons.check_circle_outline,
-        title:
+        title: switch (result['gerbang']) {
+          'datang' =>
+            'Absen datang berhasil: ${parseStatus(result['status'])?.label ?? ''}',
+          'pulang' => 'Absen pulang berhasil',
+          _ =>
             'Absensi berhasil: ${parseStatus(result['status'])?.label ?? ''}',
-        detail: clockWib(result['waktu']),
+        },
+        detail:
+            result['gerbang'] == 'datang' &&
+                (result['menit_terlambat'] as num) > 0
+            ? '${clockWib(result['waktu'])} · Terlambat ${result['menit_terlambat']} menit'
+            : clockWib(result['waktu']),
         action: Wrap(
           spacing: 8,
           children: [
             TextButton(onPressed: _reset, child: const Text('Selesai')),
-            FilledButton(
-              onPressed: widget.onHistory,
-              child: const Text('Lihat riwayat'),
-            ),
+            if (!_gate)
+              FilledButton(
+                onPressed: widget.onHistory,
+                child: const Text('Lihat riwayat'),
+              ),
           ],
         ),
       );
@@ -1098,7 +1120,7 @@ class _StudentScannerState extends State<StudentScanner> {
                   icon: const Icon(Icons.arrow_back),
                 ),
                 const Expanded(
-                  child: Text('Arahkan kamera ke QR yang ditampilkan guru.'),
+                  child: Text('Arahkan kamera ke QR guru atau gerbang.'),
                 ),
                 if (!kIsWeb)
                   IconButton(
@@ -1175,7 +1197,7 @@ class _StudentScannerState extends State<StudentScanner> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Arahkan kamera ke QR yang ditampilkan guru.',
+                  'Pindai QR guru di kelas, atau QR datang dan pulang di gerbang.',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -1192,7 +1214,7 @@ class _StudentScannerState extends State<StudentScanner> {
           const SizedBox(height: 24),
           TextField(
             controller: _manual,
-            decoration: const InputDecoration(labelText: 'Kode demo dari guru'),
+            decoration: const InputDecoration(labelText: 'Kode demo dari guru atau gerbang'),
           ),
           TextButton(
             onPressed: () => _scan(_manual.text),

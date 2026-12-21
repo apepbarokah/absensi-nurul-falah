@@ -40,7 +40,7 @@ try {
       values ($1, $2, 'uji', 'matematika', extract(dow from $3::date), $3, '00:00', '23:59')`, [id, kelas, hariIni]);
     return id;
   };
-  const tabel = ['users', 'kelas', 'mata_pelajaran', 'siswa', 'guru', 'jadwal', 'sesi_absensi', 'absensi', 'notifikasi'];
+  const tabel = ['users', 'kelas', 'mata_pelajaran', 'siswa', 'guru', 'jadwal', 'sesi_absensi', 'absensi', 'notifikasi', 'pengaturan_gerbang', 'absensi_harian'];
 
   await uji('semua tabel tertutup untuk publik dan pengguna aplikasi', async () => {
     for (const t of tabel) for (const token of [kunciPublik, siswa, guru, admin]) {
@@ -50,7 +50,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 25);
+    assert.equal(semua.length, 32);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -116,10 +116,10 @@ try {
     await panggil('buatSesi', guru, { id_jadwal: 'tes-a', durasi: 10, batas: 5 }, 'already-exists');
     const tutupAwal = (await panggil('daftarHadir', guru, { id_sesi })).session.jam_ditutup;
     assert.equal((await panggil('tambahWaktuSesi', guru, { id_sesi })).jam_ditutup, tutupAwal + 300000);
-    await sql("update private.sesi_rahasia set diputar = now() - interval '10.01 seconds' where id_sesi = $1", [id_sesi]);
+    await sql("update private.sesi_rahasia set diputar = now() - interval '5.01 seconds' where id_sesi = $1", [id_sesi]);
     const putar = await panggil('tokenSesi', guru, { id_sesi });
     assert.notEqual(putar.token, token);
-    assert.equal(putar.refreshAfterMs, 10000);
+    assert.equal(putar.refreshAfterMs, 5000);
     await panggil('tokenSesi', siswa, { id_sesi }, 'permission-denied');
     await panggil('tokenSesi', guru2, { id_sesi }, 'permission-denied');
     const qr = { id_sesi, token: putar.token };
@@ -129,7 +129,7 @@ try {
     const pindai = await panggil('validasiQr', siswa, qr);
     assert.equal(pindai.status, 'hadir');
     assert.equal(pindai.mapel, 'Matematika');
-    await sql("update private.sesi_rahasia set diputar = now() - interval '13 seconds', token_lama_sampai = now() where id_sesi = $1", [id_sesi]);
+    await sql("update private.sesi_rahasia set diputar = now() - interval '7.01 seconds', token_lama_sampai = now() where id_sesi = $1", [id_sesi]);
     await panggil('validasiQr', siswa, qr, 'invalid-argument');
     const bukti = { id_sesi, bukti_pindai: pindai.bukti_pindai };
     await panggil('konfirmasiAbsensi', siswaLain, bukti, 'invalid-argument');
@@ -226,6 +226,92 @@ try {
     assert.equal((await panggil('profilSaya', admin)).belum_dibaca, jumlah - 1);
     await panggil('tandaiDibaca', admin);
     assert.equal((await panggil('profilSaya', admin)).belum_dibaca, 0);
+  });
+  await uji('gerbang: datang, pulang, manual, alpa, dan pengaturan', async () => {
+    const jadwal = { datang_mulai: '06:00', datang_batas: '07:00', datang_tutup: '09:00', pulang_mulai: '14:00', pulang_tutup: '15:00', hari_aktif: [1, 2, 3, 4, 5, 6] };
+    assert.deepEqual((await panggil('gerbangSaya', siswa)).pengaturan, jadwal);
+    for (const t of [guru, siswa, kepsek]) {
+      for (const n of ['tokenGerbang', 'simpanGerbang', 'tandaiAlpaGerbang', 'simpanPengaturanGerbang']) await panggil(n, t, { jenis: 'datang', tanggal: hariIni }, 'permission-denied');
+    }
+    for (const t of [guru, siswa]) await panggil('rekapGerbang', t, {}, 'permission-denied');
+    for (const t of [guru, admin]) await panggil('pindaiGerbang', t, { gerbang: 'datang', token: 'x' }, 'permission-denied');
+    // Urutan jam, format, dan hari diperiksa.
+    for (const salah of [{ datang_batas: '05:00' }, { pulang_mulai: '08:00' }, { pulang_tutup: '7:00' }, { datang_mulai: null }, { hari_aktif: [] }, { hari_aktif: [7] }]) {
+      await panggil('simpanPengaturanGerbang', admin, { ...jadwal, ...salah }, 'invalid-argument');
+    }
+    await panggil('simpanPengaturanGerbang', admin, { ...jadwal, hari_aktif: [5, 1, 1] });
+    assert.deepEqual((await panggil('rekapGerbang', kepsek)).pengaturan.hari_aktif, [1, 5]);
+    const atur = (isi) => sql('update pengaturan_gerbang set ' + isi);
+    // Tutup: di luar jam dan di hari libur.
+    await atur("hari_aktif = '{0,1,2,3,4,5,6}', datang_mulai = '00:00', datang_batas = '00:00', datang_tutup = '00:00', pulang_mulai = '00:00', pulang_tutup = '00:00'");
+    for (const jenis of ['datang', 'pulang']) await panggil('tokenGerbang', admin, { jenis }, 'failed-precondition');
+    await panggil('tokenGerbang', admin, { jenis: 'lain' }, 'invalid-argument');
+    await atur("datang_batas = '23:59', datang_tutup = '24:00', pulang_tutup = '24:00', hari_aktif = '{}'");
+    await panggil('tokenGerbang', admin, { jenis: 'datang' }, 'failed-precondition');
+    await atur("hari_aktif = '{0,1,2,3,4,5,6}'");
+    // Token berganti tiap 5 detik, dan QR datang tidak berlaku untuk pulang.
+    const a = await panggil('tokenGerbang', admin, { jenis: 'datang' });
+    assert.equal(a.refreshAfterMs, 5000);
+    assert.equal((await panggil('tokenGerbang', admin, { jenis: 'datang' })).token, a.token);
+    const pulang = await panggil('tokenGerbang', admin, { jenis: 'pulang' });
+    await panggil('pindaiGerbang', siswa, { gerbang: 'pulang', token: a.token }, 'invalid-argument');
+    await panggil('pindaiGerbang', siswa, { gerbang: 'pulang', token: pulang.token }, 'failed-precondition');
+    await sql("update private.gerbang_rahasia set diputar = now() - interval '5.01 seconds' where jenis = 'datang'");
+    const b = await panggil('tokenGerbang', admin, { jenis: 'datang' });
+    assert.notEqual(b.token, a.token);
+    // Token lama masih dalam toleransi, dan kiriman ganda hanya tercatat sekali.
+    const dua = await Promise.all([1, 2].map(() => minta('/rest/v1/rpc/pindaiGerbang', siswa, { data: { gerbang: 'datang', token: a.token } })));
+    assert.equal(dua.filter((r) => r.ok).length, 1);
+    const hasil = dua.find((r) => r.ok).isi;
+    assert.deepEqual([hasil.gerbang, hasil.status, hasil.menit_terlambat], ['datang', 'hadir', 0]);
+    assert.equal(JSON.parse(dua.find((r) => !r.ok).isi.details).status, 'hadir');
+    await sql("update private.gerbang_rahasia set diputar = now() - interval '7.01 seconds', token_lama_sampai = now() where jenis = 'datang'");
+    for (const token of [a.token, b.token]) await panggil('pindaiGerbang', siswaLain, { gerbang: 'datang', token }, 'invalid-argument');
+    const p2 = await panggil('tokenGerbang', admin, { jenis: 'pulang' });
+    assert.equal((await panggil('pindaiGerbang', siswa, { gerbang: 'pulang', token: p2.token })).gerbang, 'pulang');
+    await panggil('pindaiGerbang', siswa, { gerbang: 'pulang', token: p2.token }, 'already-exists');
+    const saya = (await panggil('gerbangSaya', siswa)).hari_ini;
+    assert.ok(saya.jam_pulang >= saya.jam_datang);
+    // Terlambat dihitung dari batas datang.
+    await atur("datang_batas = to_char((now() at time zone 'Asia/Jakarta') - interval '3 minutes', 'HH24:MI')");
+    const c = await panggil('tokenGerbang', admin, { jenis: 'datang' });
+    const telat = await panggil('pindaiGerbang', siswaLain, { gerbang: 'datang', token: c.token });
+    assert.equal(telat.status, 'terlambat');
+    assert.ok([2, 3].includes(telat.menit_terlambat));
+    // Catatan manual.
+    const lalu = '2026-12-01'; const m = { id_siswa: 'nara', tanggal: lalu };
+    await atur("datang_batas = '07:00', pulang_mulai = '14:00'");
+    await panggil('simpanGerbang', admin, { ...m, status: 'datang' }, 'invalid-argument');
+    await panggil('simpanGerbang', admin, { ...m, status: 'datang', jam_datang: '07:10', jam_pulang: '06:00', keterangan: 'x' }, 'invalid-argument');
+    await panggil('simpanGerbang', admin, { ...m, status: 'datang', jam_datang: '07:10', jam_pulang: '11:00' }, 'invalid-argument');
+    await panggil('simpanGerbang', admin, { ...m, status: 'izin' }, 'invalid-argument');
+    await panggil('simpanGerbang', admin, { ...m, tanggal: '2999-01-01', status: 'alpa' }, 'invalid-argument');
+    await panggil('simpanGerbang', admin, { ...m, id_siswa: 'tidak-ada', status: 'alpa' }, 'not-found');
+    await panggil('simpanGerbang', admin, { ...m, status: 'datang', jam_datang: '07:10', jam_pulang: '11:00', keterangan: 'Periksa gigi' });
+    let baris = (await panggil('rekapGerbang', kepsek, { dari: lalu })).rows;
+    assert.equal(baris.length, (await sql('select count(*)::int as n from siswa'))[0].n);
+    assert.deepEqual([baris.find((r) => r.id_siswa === 'nara')].map((r) => [r.status_absensi, r.menit_terlambat, r.keterangan]), [['terlambat', 10, 'Periksa gigi']]);
+    assert.equal((await panggil('rekapGerbang', admin, { dari: lalu, sampai: '2026-12-03' })).rows.length, 1);
+    assert.ok((await panggil('rekapGerbang', admin, { dari: lalu, kelas: 'xi-b' })).rows.every((r) => r.id_kelas === 'xi-b'));
+    await panggil('rekapGerbang', admin, { dari: '2026-01-01', sampai: '2026-12-01' }, 'invalid-argument');
+    assert.equal((await panggil('tandaiAlpaGerbang', admin, { tanggal: lalu })).alpa, baris.length - 1);
+    assert.equal((await panggil('tandaiAlpaGerbang', admin, { tanggal: lalu })).alpa, 0);
+    await panggil('tandaiAlpaGerbang', admin, { tanggal: '2999-01-01' }, 'failed-precondition');
+    await panggil('simpanGerbang', admin, { ...m, status: 'belum' });
+    baris = (await panggil('rekapGerbang', admin, { dari: lalu })).rows;
+    assert.equal(baris.find((r) => r.id_siswa === 'nara').status_absensi, undefined);
+    // Izin harian masuk ke sesi yang sedang berjalan, sesi baru, dan saat sesi ditutup.
+    const jalan = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-e'), mode: 'manual' });
+    await panggil('simpanGerbang', admin, { id_siswa: 'nara', tanggal: hariIni, status: 'sakit', keterangan: 'Demam' });
+    const cek = async (id_sesi, id) => (await panggil('daftarHadir', guru, { id_sesi })).rows.find((r) => r.id_siswa === id);
+    assert.equal((await cek(jalan.id_sesi, 'nara')).status_absensi, 'sakit');
+    assert.ok((await cek(jalan.id_sesi, 'uji')).jam_datang);
+    const n = (await panggil('daftarHadir', guru, { id_sesi: jalan.id_sesi })).rows.length;
+    assert.equal((await panggil('tutupSesi', guru, { id_sesi: jalan.id_sesi })).alpa, n - 1);
+    const baru = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-f'), mode: 'manual' });
+    assert.equal((await cek(baru.id_sesi, 'nara')).keterangan, 'Demam');
+    await panggil('hapusMaster', admin, { jenis: 'siswa', id: 'rana' }, 'failed-precondition');
+    await atur("datang_mulai = '06:00', datang_tutup = '09:00', pulang_tutup = '15:00', hari_aktif = '{1,2,3,4,5,6}'");
   });
   await uji('skema aman dijalankan ulang dan data tetap', async () => {
     const [{ n }] = await sql('select count(*)::int as n from absensi');

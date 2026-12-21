@@ -21,9 +21,17 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di cabang `main`.
 
 - Satu sesi dapat dibuat per jadwal dan tanggal WIB. Durasi awal QR 10 menit dan batas tepat waktu 5 menit agar Hadir maupun Terlambat dapat didemokan. Sesi juga dibatasi oleh jam selesai jadwal.
 - Persentase = (Hadir + Terlambat) ÷ seluruh catatan yang ditampilkan. Izin dan Sakit masuk penyebut. Ambang demo adalah Baik ≥90%, Perlu perhatian ≥75%, dan Rawan <75%.
-- QR berputar tiap 10 detik dengan toleransi jaringan hingga 2 detik. Bukti pindai hanya berlaku untuk akun pemindai selama paling lama 30 detik. Perpanjangan maksimal lima menit per tindakan dan dibatasi jam pelajaran serta durasi total 60 menit.
+- QR berputar tiap 5 detik dengan toleransi jaringan hingga 2 detik. Bukti pindai hanya berlaku untuk akun pemindai selama paling lama 30 detik. Perpanjangan maksimal lima menit per tindakan dan dibatasi jam pelajaran serta durasi total 60 menit.
 - Lampiran Izin/Sakit disimpan privat di Supabase Storage dan dibuka setelah pemeriksaan peran serta cakupan catatan.
 - Rapor demo memakai kop teks dan kolom tanda tangan Wali Kelas serta Kepala Sekolah. Format sekolah dapat ditambahkan ketika tersedia.
+
+## Absensi gerbang
+
+- Siswa memindai QR datang dan QR pulang sekali sehari. Hanya admin yang menampilkan QR. Guru tidak ikut absen gerbang.
+- Jam awal: datang 06.00–09.00 dengan batas tepat waktu 07.00, pulang 14.00–15.00, Senin–Sabtu. Admin dapat mengubahnya lewat **Gerbang > Atur jam**.
+- QR berganti tiap 5 detik dengan toleransi 2 detik. Pindaian gerbang langsung tercatat tanpa konfirmasi.
+- Alpa harian tidak dibuat otomatis supaya hari libur tidak ikut tercatat. Admin menandainya setelah absen datang ditutup.
+- Izin dan sakit harian mengisi sesi pelajaran hari itu yang masih terbuka atau dibuka kemudian. Alpa harian tidak memengaruhi absensi pelajaran.
 
 ## Tampilan
 
