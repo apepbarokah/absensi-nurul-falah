@@ -53,7 +53,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final brand = theme.colorScheme.primary;
-    const title = 'MA Nurul Falah';
+    const title = 'SIA MA Nurul Falah';
 
     Widget identity({required bool wide}) => Column(
       crossAxisAlignment: CrossAxisAlignment.center,

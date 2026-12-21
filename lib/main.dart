@@ -162,7 +162,7 @@ class _MyAppState extends State<MyApp> {
     routerConfig: _router,
     debugShowCheckedModeBanner: false,
     theme: buildAppTheme(),
-    title: 'Absensi MA Nurul Falah',
+    title: 'SIA MA Nurul Falah',
   );
 }
 

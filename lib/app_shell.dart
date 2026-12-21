@@ -170,7 +170,7 @@ class _AppShellState extends State<AppShell> {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      widget.section == 'beranda' ? 'Absensi Siswa' : title,
+                      widget.section == 'beranda' ? 'SIA MA Nurul Falah' : title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 16,
@@ -290,7 +290,7 @@ class _DashboardNavigation extends StatelessWidget {
         Flexible(
           flex: 1,
           child: Text(
-            'MA Nurul Falah',
+            'SIA MA Nurul Falah',
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 15,
