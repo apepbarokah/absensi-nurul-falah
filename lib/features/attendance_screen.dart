@@ -454,7 +454,7 @@ class _SessionScreenState extends State<SessionScreen> {
         context,
         title: 'Tutup sesi?',
         message:
-            '$missing siswa yang belum absen akan dicatat Alpa. Data absensi akan dikunci.',
+            '$missing siswa yang belum absen akan dicatat Alpa. Perubahan setelah ini dicatat sebagai koreksi.',
         action: 'Tutup sesi',
       );
       if (!confirm || !mounted) return;
@@ -495,6 +495,7 @@ class _SessionScreenState extends State<SessionScreen> {
           open &&
           (widget.role == AppRole.admin ||
               (widget.role == AppRole.guru && owner));
+      final correctable = data['bisa_dikoreksi'] == true;
       return ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -628,6 +629,15 @@ class _SessionScreenState extends State<SessionScreen> {
               if (open) Chip(label: Text('Belum $missing')),
             ],
           ),
+          if (correctable && roster.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                widget.role == AppRole.guru
+                    ? 'Ada yang keliru? Tekan ikon pensil untuk mengoreksi, paling lama 7 hari setelah sesi.'
+                    : 'Ada yang keliru? Tekan ikon pensil untuk mengoreksi.',
+              ),
+            ),
           if (roster.isEmpty)
             const EmptyState(
               icon: Icons.groups_outlined,
@@ -645,18 +655,24 @@ class _SessionScreenState extends State<SessionScreen> {
                         valueOf(row, 'id'),
                       ),
                 subtitle: Text(
-                  row['status_absensi'] == null && row['jam_datang'] != null
-                      ? '${valueOf(row, 'nisn')} · Datang ${clockWib(row['jam_datang'])}'
-                      : row['keterangan'] == null
-                      ? valueOf(row, 'nisn')
-                      : valueOf(row, 'keterangan'),
+                  [
+                    row['status_absensi'] == null && row['jam_datang'] != null
+                        ? '${valueOf(row, 'nisn')} · Datang ${clockWib(row['jam_datang'])}'
+                        : valueOf(row, 'keterangan').isEmpty
+                        ? valueOf(row, 'nisn')
+                        : valueOf(row, 'keterangan'),
+                    if (row['koreksi'] case final Map fix)
+                      'Dikoreksi ${fix['oleh']}, sebelumnya ${parseStatus(fix['dari'])?.label ?? '-'}',
+                  ].join('\n'),
                 ),
                 leading: parseStatus(row['status_absensi']) == null
                     ? const Icon(Icons.person_outline)
                     : StatusChip(status: parseStatus(row['status_absensi'])!),
-                trailing: editable && row['dikunci'] != true
+                trailing: correctable || (editable && row['dikunci'] != true)
                     ? IconButton(
-                        tooltip: 'Catat absensi manual',
+                        tooltip: correctable
+                            ? 'Koreksi absensi'
+                            : 'Catat absensi manual',
                         icon: const Icon(Icons.edit_outlined),
                         onPressed: () async {
                           if (await _editAttendance(
@@ -667,7 +683,8 @@ class _SessionScreenState extends State<SessionScreen> {
                                 valueOf(row, 'siswa'),
                                 valueOf(row, 'status_absensi'),
                                 valueOf(row, 'keterangan'),
-                                widget.role == AppRole.guru,
+                                correctable || widget.role == AppRole.guru,
+                                correctable,
                               ) &&
                               mounted) {
                             _refresh();
@@ -700,6 +717,7 @@ Future<bool> _editAttendance(
   String status,
   String note,
   bool manual,
+  bool correction,
 ) async =>
     await showDialog<bool>(
       context: context,
@@ -711,6 +729,7 @@ Future<bool> _editAttendance(
         status: status,
         note: note,
         manual: manual,
+        correction: correction,
       ),
     ) ??
     false;
@@ -724,6 +743,7 @@ class _AttendanceDialog extends StatefulWidget {
     required this.status,
     required this.note,
     required this.manual,
+    required this.correction,
   });
   final SchoolApi api;
   final String session;
@@ -732,12 +752,15 @@ class _AttendanceDialog extends StatefulWidget {
   final String status;
   final String note;
   final bool manual;
+  final bool correction;
   @override
   State<_AttendanceDialog> createState() => _AttendanceDialogState();
 }
 
 class _AttendanceDialogState extends State<_AttendanceDialog> {
-  late final _note = TextEditingController(text: widget.note);
+  late final _note = TextEditingController(
+    text: widget.correction ? '' : widget.note,
+  );
   late String _status = _choices.any((status) => status.name == widget.status)
       ? widget.status
       : (widget.manual ? 'hadir' : 'izin');
@@ -745,6 +768,7 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
       ? AttendanceStatus.values
       : [AttendanceStatus.izin, AttendanceStatus.sakit];
   bool get _excused => _status == 'izin' || _status == 'sakit';
+  bool get _noteRequired => widget.correction || _excused;
   String? _error;
   bool _busy = false;
   ({String name, String bytes})? _attachment;
@@ -780,14 +804,22 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
   }
 
   Future<void> _save() async {
-    if (_excused && _note.text.trim().isEmpty) {
-      setState(() => _error = 'Isi keterangan.');
+    if (_noteRequired && _note.text.trim().isEmpty) {
+      setState(
+        () => _error = widget.correction
+            ? 'Isi alasan koreksi.'
+            : 'Isi keterangan.',
+      );
       return;
     }
     setState(() => _busy = true);
     try {
       await widget.api.call(
-        widget.manual ? 'simpanAbsensiManual' : 'inputIzinSakit',
+        widget.correction
+            ? 'koreksiAbsensi'
+            : widget.manual
+            ? 'simpanAbsensiManual'
+            : 'inputIzinSakit',
         {
           'id_sesi': widget.session,
           'id_siswa': widget.student,
@@ -838,8 +870,17 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
           controller: _note,
           enabled: !_busy,
           decoration: InputDecoration(
-            labelText: _excused ? 'Keterangan *' : 'Keterangan (opsional)',
+            labelText: widget.correction
+                ? 'Alasan koreksi *'
+                : _excused
+                ? 'Keterangan *'
+                : 'Keterangan (opsional)',
+            helperText: widget.correction
+                ? 'Tercatat atas nama Anda. Siswa diberi tahu jika status berubah.'
+                : null,
+            helperMaxLines: 3,
             errorText: _error,
+            errorMaxLines: 3,
           ),
         ),
         if (_excused)
@@ -1214,7 +1255,9 @@ class _StudentScannerState extends State<StudentScanner> {
           const SizedBox(height: 24),
           TextField(
             controller: _manual,
-            decoration: const InputDecoration(labelText: 'Kode demo dari guru atau gerbang'),
+            decoration: const InputDecoration(
+              labelText: 'Kode demo dari guru atau gerbang',
+            ),
           ),
           TextButton(
             onPressed: () => _scan(_manual.text),

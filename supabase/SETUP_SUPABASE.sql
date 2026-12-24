@@ -117,6 +117,17 @@ create table if not exists private.bukti_pindai (
   kedaluwarsa timestamptz not null,
   primary key (id_sesi, id_siswa)
 );
+-- Riwayat perubahan absensi setelah sesi ditutup.
+create table if not exists private.koreksi_absensi (
+  id bigint generated always as identity primary key,
+  id_absensi text not null references public.absensi(id) on delete cascade,
+  uid uuid references public.users(uid) on delete set null,
+  nama text not null,
+  dari text not null,
+  ke text not null,
+  alasan text not null,
+  waktu timestamptz not null default now()
+);
 
 create index if not exists siswa_kelas_idx on public.siswa(id_kelas);
 create index if not exists guru_wali_idx on public.guru(wali_kelas_id_kelas);
@@ -128,6 +139,7 @@ create index if not exists sesi_guru_idx on public.sesi_absensi(id_guru, tanggal
 create index if not exists sesi_jadwal_idx on public.sesi_absensi(id_jadwal);
 create index if not exists sesi_aktif_idx on public.sesi_absensi(jam_ditutup) where status_sesi = 'aktif';
 create index if not exists absensi_siswa_idx on public.absensi(id_siswa);
+create index if not exists koreksi_absensi_idx on private.koreksi_absensi(id_absensi, id desc);
 create index if not exists notifikasi_penerima_idx on public.notifikasi(uid_penerima, waktu desc);
 create index if not exists notifikasi_baru_idx on public.notifikasi(uid_penerima) where not dibaca;
 
@@ -136,7 +148,7 @@ declare t text;
 begin
   foreach t in array array['public.users','public.kelas','public.mata_pelajaran','public.siswa','public.guru',
     'public.jadwal','public.sesi_absensi','public.absensi','public.notifikasi',
-    'private.sesi_rahasia','private.bukti_pindai'] loop
+    'private.sesi_rahasia','private.bukti_pindai','private.koreksi_absensi'] loop
     execute format('alter table %s enable row level security', t);
     execute format('revoke all on table %s from public, anon, authenticated', t);
     execute format('grant all on table %s to service_role', t);
@@ -679,6 +691,12 @@ begin
   return jsonb_build_object('alpa', private.tutup_sesi(private.kunci(data, 'id_sesi'), akun.uid));
 end $$;
 
+-- Sesi yang sudah ditutup: admin kapan saja, guru pemilik sesi hingga 7 hari.
+create or replace function private.boleh_koreksi(akun public.users, s public.sesi_absensi) returns boolean
+language sql stable security definer set search_path = public, private, pg_temp as $$
+  select coalesce(akun.role = 'admin' or (akun.role = 'guru' and s.tanggal >= private.hari_ini() - 7
+    and exists (select 1 from public.guru where id = s.id_guru and uid = akun.uid)), false) $$;
+
 create or replace function public."daftarHadir"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
 declare akun public.users := private.masuk('guru','admin','kepala_sekolah'); v_id text := private.kunci(data, 'id_sesi');
@@ -692,14 +710,18 @@ begin
       perform private.gagal('permission-denied', 'Sesi berada di luar cakupan Anda.');
     end if;
   end if;
-  if s.status_sesi = 'aktif' and s.jam_ditutup <= now() then perform private.tutup_sesi(v_id); end if;
-  return jsonb_build_object('session', private.sesi_json(v_id), 'rows', coalesce((
+  if s.status_sesi = 'aktif' and s.jam_ditutup <= now() then perform private.tutup_sesi(v_id); s.status_sesi := 'ditutup'; end if;
+  -- Sesi yang sudah ditutup memakai siswa yang tercatat, jadi tidak berubah saat siswa pindah kelas.
+  return jsonb_build_object('session', private.sesi_json(v_id),
+    'bisa_dikoreksi', s.status_sesi = 'ditutup' and private.boleh_koreksi(akun, s), 'rows', coalesce((
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', coalesce(a.id, w.id), 'id_siswa', w.id, 'siswa', w.nama_siswa,
       'nisn', w.nisn, 'status_absensi', a.status_absensi, 'jam_absen', private.ms(a.jam_absen), 'keterangan', a.keterangan,
       'dikunci', a.dikunci, 'jam_datang', (select private.ms(h.jam_datang) from public.absensi_harian h where h.tanggal = s.tanggal and h.id_siswa = w.id),
-      'lampiran', case when a.lampiran_path is not null then true end)) order by w.nama_siswa)
+      'lampiran', case when a.lampiran_path is not null then true end,
+      'koreksi', (select jsonb_build_object('oleh', x.nama, 'dari', x.dari, 'waktu', private.ms(x.waktu))
+        from private.koreksi_absensi x where x.id_absensi = a.id order by x.id desc limit 1))) order by w.nama_siswa)
     from public.siswa w left join public.absensi a on a.id_sesi = v_id and a.id_siswa = w.id
-    where w.id_kelas = s.id_kelas), '[]'));
+    where case when s.status_sesi = 'ditutup' then a.id is not null else w.id_kelas = s.id_kelas end), '[]'));
 end $$;
 
 -- ------------------------------------------------------- Pindai QR siswa
@@ -772,7 +794,9 @@ begin
   return coalesce(p_nama ~ '^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/[a-zA-Z0-9]{16,64}$'
     and (akun.role = 'admin' or akun.role = 'guru' and exists (select 1 from public.guru where id = s.id_guru and uid = akun.uid))
     and (not harus_aktif or (s.status_sesi = 'aktif' and s.jam_ditutup > now()
-      and exists (select 1 from public.siswa where id = split_part(p_nama, '/', 2) and id_kelas = s.id_kelas))), false);
+      and exists (select 1 from public.siswa where id = split_part(p_nama, '/', 2) and id_kelas = s.id_kelas))
+      or (s.status_sesi = 'ditutup' and private.boleh_koreksi(akun, s)
+      and exists (select 1 from public.absensi where id_sesi = s.id and id_siswa = split_part(p_nama, '/', 2)))), false);
 end $$;
 
 create or replace function private.baca_lampiran(p_nama text) returns boolean
@@ -788,7 +812,8 @@ create or replace function private.lampiran_dipakai(p_nama text) returns boolean
 language sql stable security definer set search_path = public, private, pg_temp as $$
   select exists (select 1 from public.absensi where lampiran_path = p_nama) $$;
 
-create or replace function private.simpan_absensi(data jsonb, akun public.users, boleh text[]) returns jsonb
+drop function if exists private.simpan_absensi(jsonb, public.users, text[]);
+create or replace function private.simpan_absensi(data jsonb, akun public.users, boleh text[], koreksi boolean) returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
 declare
   v_sesi text := private.kunci(data, 'id_sesi'); v_siswa text := private.kunci(data, 'id_siswa'); v_status text := data ->> 'status';
@@ -796,17 +821,28 @@ declare
   berkas jsonb := nullif(data -> 'lampiran', 'null'); v_path text; v_nama text; v_tipe text;
 begin
   if v_status is null or not (v_status = any(boleh)) then perform private.gagal('invalid-argument', 'Status absensi tidak valid.'); end if;
-  catatan := coalesce(private.teks(data, 'keterangan', 'Keterangan', beralasan), '');
+  catatan := coalesce(private.teks(data, 'keterangan', case when koreksi then 'Alasan koreksi' else 'Keterangan' end, beralasan or koreksi), '');
   if berkas is not null and not beralasan then perform private.gagal('invalid-argument', 'Lampiran hanya untuk Izin atau Sakit.'); end if;
   select * into s from public.sesi_absensi where id = v_sesi for update;
-  if s.id is null or not exists (select 1 from public.siswa where id = v_siswa and id_kelas = s.id_kelas) then
+  if s.id is null or not (exists (select 1 from public.siswa where id = v_siswa and id_kelas = s.id_kelas)
+      or (koreksi and exists (select 1 from public.absensi where id_sesi = v_sesi and id_siswa = v_siswa))) then
     perform private.gagal('not-found', 'Sesi atau siswa tidak ditemukan.');
   end if;
   if akun.role = 'guru' and s.id_guru <> (private.guru_saya(akun.uid)).id then
     perform private.gagal('permission-denied', 'Sesi ini bukan milik Anda.');
   end if;
+  if koreksi then
+    if s.status_sesi = 'aktif' and s.jam_ditutup > now() then
+      perform private.gagal('failed-precondition', 'Sesi masih berjalan. Ubah absensi lewat daftar sesi.');
+    elsif not private.boleh_koreksi(akun, s) then
+      perform private.gagal('failed-precondition', 'Batas koreksi guru 7 hari sudah lewat. Hubungi admin.');
+    end if;
+    if s.status_sesi = 'aktif' then perform private.tutup_sesi(v_sesi); end if;
+  end if;
   select * into lama from public.absensi where id_sesi = v_sesi and id_siswa = v_siswa;
-  if s.status_sesi <> 'aktif' or s.jam_ditutup <= now() or coalesce(lama.dikunci, false) then
+  if koreksi and lama.id is null then
+    perform private.gagal('not-found', 'Siswa tidak tercatat pada sesi ini.');
+  elsif not koreksi and (s.status_sesi <> 'aktif' or s.jam_ditutup <= now() or coalesce(lama.dikunci, false)) then
     perform private.gagal('failed-precondition', 'Data sesi sudah dikunci atau durasi sesi telah berakhir.');
   end if;
   if berkas is not null then
@@ -823,8 +859,17 @@ begin
   insert into public.absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, keterangan, lampiran_path, lampiran_nama, lampiran_tipe)
   values (v_sesi || '_' || v_siswa, v_sesi, v_siswa, v_status, akun.role, catatan, v_path, v_nama, v_tipe)
   on conflict (id_sesi, id_siswa) do update set status_absensi = excluded.status_absensi, dicatat_oleh = excluded.dicatat_oleh,
-    keterangan = excluded.keterangan, jam_absen = now(), lampiran_path = excluded.lampiran_path,
+    keterangan = excluded.keterangan, jam_absen = case when koreksi then absensi.jam_absen else now() end, lampiran_path = excluded.lampiran_path,
     lampiran_nama = excluded.lampiran_nama, lampiran_tipe = excluded.lampiran_tipe;
+  if koreksi then
+    insert into private.koreksi_absensi(id_absensi, uid, nama, dari, ke, alasan)
+    values (lama.id, akun.uid, akun.nama, lama.status_absensi, v_status, catatan);
+    if lama.status_absensi <> v_status then
+      perform private.beri_tahu((select uid from public.siswa where id = v_siswa), 'Absensi dikoreksi',
+        (select nama_mapel from public.mata_pelajaran where id = s.id_mapel) || ' ' || to_char(s.tanggal, 'DD/MM/YYYY') || ': '
+        || initcap(lama.status_absensi) || ' menjadi ' || initcap(v_status) || '.');
+    end if;
+  end if;
   -- Aplikasi menghapus berkas lama yang sudah tidak dipakai.
   return jsonb_build_object('ok', true, 'hapus_lampiran',
     case when lama.lampiran_path is distinct from v_path then lama.lampiran_path end);
@@ -833,12 +878,17 @@ end $$;
 create or replace function public."simpanAbsensiManual"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
 begin
-  return private.simpan_absensi(data, private.masuk('guru'), array['hadir','terlambat','izin','sakit','alpa']);
+  return private.simpan_absensi(data, private.masuk('guru'), array['hadir','terlambat','izin','sakit','alpa'], false);
+end $$;
+create or replace function public."koreksiAbsensi"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+begin
+  return private.simpan_absensi(data, private.masuk('guru','admin'), array['hadir','terlambat','izin','sakit','alpa'], true);
 end $$;
 create or replace function public."inputIzinSakit"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
 begin
-  return private.simpan_absensi(data, private.masuk('guru','admin'), array['izin','sakit']);
+  return private.simpan_absensi(data, private.masuk('guru','admin'), array['izin','sakit'], false);
 end $$;
 
 create or replace function public."bukaLampiran"(data jsonb default '{}') returns jsonb
@@ -1249,7 +1299,7 @@ begin
   for f in select p.oid::regprocedure as nama, n.nspname as skema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
       'simpanMaster','hapusMaster','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
-      'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
+      'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);

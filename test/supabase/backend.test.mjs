@@ -50,7 +50,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 32);
+    assert.equal(semua.length, 33);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -202,6 +202,53 @@ try {
     await panggil('simpanAbsensiManual', guru, { ...d, id_siswa: 'uji', status: 'hadir' });
     await panggil('inputIzinSakit', admin, { ...d, id_siswa: 'nara', status: 'sakit', keterangan: 'Sakit' });
     assert.equal((await panggil('tutupSesi', guru, d)).alpa, 3);
+  });
+  await uji('koreksi setelah sesi ditutup: cakupan, batas waktu, riwayat, dan lampiran', async () => {
+    const mundur = (n) => new Date(Date.parse(hariIni) - n * 86400000).toISOString().slice(0, 10);
+    const sesi = 'contoh-a-' + mundur(1);
+    const k = { id_sesi: sesi, id_siswa: 'uji', status: 'sakit', keterangan: 'Surat dokter menyusul' };
+    const isi = async (id_siswa = 'uji', id_sesi = sesi, t = admin) => (await panggil('daftarHadir', t, { id_sesi })).rows.find((r) => r.id_siswa === id_siswa);
+    await sql("update absensi set status_absensi = 'alpa', keterangan = '' where id = $1", [sesi + '_uji']);
+    const jam = (await isi()).jam_absen;
+    for (const t of [siswa, kepsek, guru2]) await panggil('koreksiAbsensi', t, k, 'permission-denied');
+    await panggil('koreksiAbsensi', guru, { ...k, status: 'hadir', keterangan: ' ' }, 'invalid-argument'); // Alasan selalu wajib.
+    await panggil('koreksiAbsensi', guru, { ...k, status: 'lain' }, 'invalid-argument');
+    await panggil('koreksiAbsensi', guru, { ...k, id_siswa: 'sari' }, 'not-found');
+    await panggil('koreksiAbsensi', guru, k);
+    let baris = await isi();
+    assert.deepEqual([baris.status_absensi, baris.keterangan, baris.dikunci, baris.jam_absen], ['sakit', k.keterangan, true, jam]);
+    assert.deepEqual([baris.koreksi.oleh, baris.koreksi.dari], ['Bu Rani', 'alpa']);
+    assert.ok((await panggil('notifikasiSaya', siswa)).rows.some((n) => n.judul === 'Absensi dikoreksi' && n.isi.includes('Alpa menjadi Sakit')));
+    // Guru dibatasi 7 hari, admin tidak.
+    assert.equal((await panggil('daftarHadir', guru, { id_sesi: 'contoh-a-' + mundur(7) })).bisa_dikoreksi, true);
+    const lama = { ...k, id_sesi: 'contoh-a-' + mundur(8) };
+    assert.equal((await panggil('daftarHadir', guru, { id_sesi: lama.id_sesi })).bisa_dikoreksi, false);
+    await panggil('koreksiAbsensi', guru, lama, 'failed-precondition');
+    await panggil('koreksiAbsensi', admin, lama);
+    assert.equal((await panggil('daftarHadir', admin, { id_sesi: lama.id_sesi })).bisa_dikoreksi, true);
+    assert.equal((await panggil('daftarHadir', kepsek, { id_sesi: sesi })).bisa_dikoreksi, false);
+    // Lampiran bisa menyusul, dengan batas yang sama.
+    const unggah = async (p, t) => (await fetch(s.url + '/storage/v1/object/lampiran/' + p, { method: 'POST', body: '%PDF-1.4', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/pdf' } })).ok;
+    const path = sesi + '/uji/' + 'b2'.repeat(16);
+    for (const [p, t] of [[path, guru2], [path, siswa], [lama.id_sesi + '/uji/' + 'b2'.repeat(16), guru], [sesi + '/sari/' + 'b2'.repeat(16), guru]]) assert.equal(await unggah(p, t), false);
+    assert.equal(await unggah(path, guru), true);
+    await panggil('koreksiAbsensi', guru, { ...k, lampiran: { path, name: 'surat.pdf', type: 'application/pdf' } });
+    assert.equal((await panggil('bukaLampiran', guru, { id: sesi + '_uji' })).path, path);
+    assert.equal((await panggil('koreksiAbsensi', admin, { ...k, status: 'hadir', keterangan: 'Salah orang' })).hapus_lampiran, path);
+    assert.deepEqual((await sql('select dari, ke from private.koreksi_absensi where id_absensi = $1 order by id', [sesi + '_uji'])).map((r) => r.dari + '>' + r.ke),
+      ['alpa>sakit', 'sakit>sakit', 'sakit>hadir']);
+    // Siswa yang pindah kelas tetap ada di sesi lama dan bisa dikoreksi.
+    await sql("update siswa set id_kelas = 'xi-b' where id = 'nara'");
+    assert.ok(await isi('nara'));
+    await panggil('koreksiAbsensi', admin, { ...k, id_siswa: 'nara' });
+    await sql("update siswa set id_kelas = 'uji' where id = 'nara'");
+    // Sesi berjalan memakai input biasa. Sesi yang waktunya habis ditutup dulu.
+    const jalan = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-k'), durasi: 5, batas: 5 });
+    await panggil('koreksiAbsensi', guru, { ...k, id_sesi: jalan.id_sesi }, 'failed-precondition');
+    await sql("update sesi_absensi set jam_ditutup = now() - interval '1 second' where id = $1", [jalan.id_sesi]);
+    await panggil('koreksiAbsensi', guru, { ...k, id_sesi: jalan.id_sesi });
+    assert.equal((await isi('uji', jalan.id_sesi)).koreksi.dari, 'alpa');
+    assert.equal((await isi('nara', jalan.id_sesi)).status_absensi, 'alpa');
   });
   await uji('rekap hanya sesuai cakupan dan filter', async () => {
     const r1 = await panggil('rekapAbsensi', siswa);

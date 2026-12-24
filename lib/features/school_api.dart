@@ -67,6 +67,7 @@ class SchoolApi {
   Future<RowData> call(String name, [RowData data = const {}]) async {
     final result = switch (name) {
       'simpanAbsensiManual' ||
+      'koreksiAbsensi' ||
       'inputIzinSakit' => await _saveAttendance(name, data),
       'bukaLampiran' => await _openAttachment(data),
       _ => await _send(name, data),

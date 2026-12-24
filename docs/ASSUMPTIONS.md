@@ -9,6 +9,8 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di cabang `main`.
 - Notifikasi dalam aplikasi tetap ada. Push ke perangkat dilepas pada versi ini.
 - Beranda dihitung di database. Rekap rinci dibatasi 60.000 catatan per permintaan.
 - Sesi kedaluwarsa ditutup tiap 2 menit oleh `pg_cron`, dan saat daftar sesi dibuka.
+- Absensi pada sesi yang sudah ditutup dapat dikoreksi: admin kapan saja, guru pemilik sesi hingga 7 hari. Ini mengganti aturan PRD yang menolak semua perubahan setelah dikunci. Alasan wajib diisi, siswa diberi tahu bila status berubah, dan riwayatnya tersimpan di `private.koreksi_absensi`.
+- Daftar hadir sesi yang sudah ditutup memakai siswa yang tercatat saat itu, jadi tidak berubah ketika siswa pindah kelas.
 - Data Firebase tidak disalin otomatis.
 - Proyek Firebase lama `sia-ma-nurul-falah` tidak lagi dipakai aplikasi. Audit sebelumnya menemukan aturannya mengizinkan baca dan tulis tanpa login hingga 29 Desember 2026, jadi tutup atau hapus proyek itu.
 

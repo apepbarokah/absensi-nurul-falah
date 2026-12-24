@@ -116,6 +116,14 @@ void main() {
     });
     await fails(api.call('bukaLampiran', {'id': id}), 'not-found');
     await api.call('tutupSesi', {'id_sesi': session['id_sesi']});
+    await fails(api.call('simpanAbsensiManual', entry), 'failed-precondition');
+    await api.call('koreksiAbsensi', entry);
+    expect((await api.call('bukaLampiran', {'id': id}))['name'], 'izin.pdf');
+    final roster = await api.call('daftarHadir', {
+      'id_sesi': session['id_sesi'],
+    });
+    expect(roster['bisa_dikoreksi'], isTrue);
+    expect((rows(roster).single['koreksi'] as Map)['dari'], 'hadir');
     await auth.signOut();
   });
 }
