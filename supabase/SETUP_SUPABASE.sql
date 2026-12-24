@@ -539,6 +539,38 @@ exception
     perform private.gagal('invalid-argument', 'Data pilihan sudah tidak tersedia. Muat ulang halaman.');
 end $$;
 
+-- Sesi menyimpan kelas, guru, dan mapelnya sendiri, jadi riwayat tetap utuh saat jadwalnya dihapus.
+create or replace function private.hapus_jadwal(p_id text[]) returns integer
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare jumlah integer;
+begin
+  perform pg_advisory_xact_lock(hashtext('sia_jadwal'));
+  -- Menahan guru membuka sesi baru dari jadwal yang sedang dihapus.
+  perform 1 from public.jadwal where id = any(p_id) order by id for update;
+  if exists (select 1 from public.sesi_absensi where id_jadwal = any(p_id) and status_sesi = 'aktif' and jam_ditutup > now()) then
+    perform private.gagal('failed-precondition', 'Sesi absensi dari jadwal ini masih berjalan. Tunggu hingga sesi ditutup.');
+  end if;
+  update public.sesi_absensi set id_jadwal = null where id_jadwal = any(p_id);
+  delete from public.jadwal where id = any(p_id);
+  get diagnostics jumlah = row_count;
+  return jumlah;
+end $$;
+
+-- Pergantian semester: menghapus semua jadwal, atau jadwal satu kelas. Tanpa jumlah, hanya menghitung.
+create or replace function public."kosongkanJadwal"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare v_kelas text := private.kunci(data, 'kelas', false); daftar text[];
+begin
+  perform private.masuk('admin');
+  perform pg_advisory_xact_lock(hashtext('sia_jadwal'));
+  select coalesce(array_agg(id), '{}') into daftar from public.jadwal where v_kelas is null or id_kelas = v_kelas;
+  if data ->> 'jumlah' is null then return jsonb_build_object('jumlah', cardinality(daftar)); end if;
+  if data ->> 'jumlah' <> cardinality(daftar)::text then
+    perform private.gagal('failed-precondition', 'Jadwal baru saja berubah. Muat ulang halaman, lalu coba lagi.');
+  end if;
+  return jsonb_build_object('jumlah', private.hapus_jadwal(daftar));
+end $$;
+
 create or replace function public."hapusMaster"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
 declare jenis text := data ->> 'jenis'; v_id text := private.kunci(data, 'id'); pemakai text; terhubung uuid; jumlah integer;
@@ -551,8 +583,12 @@ begin
     execute format('select uid from public.%I where id = $1', jenis) into terhubung using v_id;
     if terhubung is not null then perform private.gagal('failed-precondition', 'Data masih terhubung ke akun.'); end if;
   end if;
-  execute format('delete from public.%I where id = $1', jenis) using v_id;
-  get diagnostics jumlah = row_count;
+  if jenis = 'jadwal' then
+    jumlah := private.hapus_jadwal(array[v_id]);
+  else
+    execute format('delete from public.%I where id = $1', jenis) using v_id;
+    get diagnostics jumlah = row_count;
+  end if;
   if jumlah = 0 then perform private.gagal('not-found', 'Data sudah tidak tersedia.'); end if;
   return '{"ok":true}';
 exception when foreign_key_violation then
@@ -1072,6 +1108,9 @@ begin
   if akun.role = 'guru' then g := private.guru_saya(akun.uid); end if;
   if akun.role = 'siswa' then w := private.siswa_saya(akun.uid); end if;
   return (with j as (select id_kelas, id_mapel from public.jadwal
+      where id_guru = g.id or id_kelas = g.wali_kelas_id_kelas or id_kelas = w.id_kelas
+    -- Kelas dan mapel dari jadwal yang sudah dihapus tetap bisa dipilih.
+    union select id_kelas, id_mapel from public.sesi_absensi
       where id_guru = g.id or id_kelas = g.wali_kelas_id_kelas or id_kelas = w.id_kelas)
     select jsonb_build_object(
       -- Nama untuk kolom tanda tangan laporan.
@@ -1421,7 +1460,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as nama, n.nspname as skema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
-      'simpanMaster','hapusMaster','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
+      'simpanMaster','hapusMaster','kosongkanJadwal','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang')) loop

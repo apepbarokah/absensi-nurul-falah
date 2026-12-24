@@ -309,7 +309,9 @@ class _MasterScreenState extends State<MasterScreen> {
       final yes = await confirmAction(
         context,
         title: '$name data ini?',
-        message: action == 'hapus'
+        message: action == 'hapus' && kind == 'jadwal'
+            ? 'Riwayat absensi dari jadwal ini tetap tersimpan.'
+            : action == 'hapus'
             ? 'Data yang masih dipakai akan dipertahankan.'
             : 'Perubahan memengaruhi akses akun ini.',
         action: name,
@@ -363,6 +365,43 @@ class _MasterScreenState extends State<MasterScreen> {
       ),
     );
     if (mounted) _first();
+  }
+
+  /// Pergantian semester. Jumlah yang disetujui harus sama saat dihapus.
+  Future<void> _clearSchedules() async {
+    if (_changing) return;
+    setState(() => _changing = true);
+    try {
+      final scope = {if (_class.isNotEmpty) 'kelas': _class};
+      final checked = await widget.api.call('kosongkanJadwal', scope);
+      if (!mounted) return;
+      final total = (checked['jumlah'] as num).toInt();
+      final room = _class.isEmpty
+          ? 'semua kelas'
+          : 'kelas ${_catalogs['kelas']?[_class] ?? ''}';
+      if (total == 0) {
+        showAppSnackbar(context, 'Belum ada jadwal untuk $room.');
+        return;
+      }
+      final yes = await confirmAction(
+        context,
+        title: 'Hapus $total jadwal $room?',
+        message: 'Biasanya dilakukan saat ganti semester. Riwayat absensi dan rekap tetap tersimpan, tetapi jadwal yang dihapus tidak dapat dikembalikan.',
+        action: 'Hapus $total jadwal',
+      );
+      if (!yes || !mounted) return;
+      final result = await widget.api.call('kosongkanJadwal', {
+        ...scope,
+        'jumlah': total,
+      });
+      if (!mounted) return;
+      _first();
+      showAppSnackbar(context, '${result['jumlah']} jadwal dihapus.');
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _changing = false);
+    }
   }
 
   Future<void> _promote() async {
@@ -567,6 +606,14 @@ class _MasterScreenState extends State<MasterScreen> {
                   child: const Text('Unduh template'),
                 ),
               ],
+              if (kind == 'jadwal')
+                OutlinedButton.icon(
+                  onPressed: _changing ? null : _clearSchedules,
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  label: Text(
+                    _class.isEmpty ? 'Kosongkan jadwal' : 'Kosongkan kelas ini',
+                  ),
+                ),
               if (kind == 'jadwal')
                 TextButton(
                   onPressed: () => setState(() => _grid = !_grid),

@@ -50,7 +50,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 35);
+    assert.equal(semua.length, 36);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -472,6 +472,39 @@ try {
     await panggil('naikKelas', admin, { pindah: [{ dari: 'n10', ke: 'n11', siswa: ['n2'] }] }, 'failed-precondition');
     await panggil('tutupSesi', guru, { id_sesi: sesi });
     await panggil('naikKelas', admin, { pindah: [{ dari: 'n10', ke: 'n11', siswa: ['n2'] }] });
+  });
+  await uji('hapus jadwal: riwayat tetap utuh, sesi berjalan ditolak', async () => {
+    const catatan = async () => (await sql('select count(*)::int as n, count(distinct id_sesi)::int as s from absensi'))[0];
+    const jumlah = async (kelas) => (await sql('select count(*)::int as n from jadwal where $1::text is null or id_kelas = $1', [kelas ?? null]))[0].n;
+    const sesi = (await panggil('buatSesi', guru, { id_jadwal: await slot('hapus-a'), mode: 'manual' })).id_sesi;
+    for (const t of [guru, siswa, kepsek]) await panggil('kosongkanJadwal', t, {}, 'permission-denied');
+    await panggil('hapusMaster', admin, { jenis: 'jadwal', id: 'hapus-a' }, 'failed-precondition');
+    await panggil('kosongkanJadwal', admin, { jumlah: await jumlah() }, 'failed-precondition');
+    await panggil('tutupSesi', guru, { id_sesi: sesi });
+    const awal = await catatan(); const rekap = async () => (await panggil('rekapAbsensi', admin, { siswa: 'uji' })).catatan;
+    const filter = await panggil('filterRekap', guru);
+    await panggil('hapusMaster', admin, { jenis: 'jadwal', id: 'hapus-a' });
+    await panggil('hapusMaster', admin, { jenis: 'jadwal', id: 'hapus-a' }, 'not-found');
+    assert.equal((await sql('select id_jadwal from sesi_absensi where id = $1', [sesi]))[0].id_jadwal, null);
+    await panggil('koreksiAbsensi', admin, { id_sesi: sesi, id_siswa: 'uji', status: 'hadir', keterangan: 'Salah catat' });
+    await panggil('koreksiAbsensi', admin, { id_sesi: sesi, id_siswa: 'uji', status: 'alpa', keterangan: 'Dikembalikan' });
+    const sebelum = await rekap();
+    // Satu kelas dulu. Tanpa jumlah hanya menghitung, dan jumlah yang usang ditolak.
+    const lain = await jumlah('xi-b'); const satu = await jumlah('uji');
+    assert.deepEqual(await panggil('kosongkanJadwal', admin, { kelas: 'uji' }), { jumlah: satu });
+    await panggil('kosongkanJadwal', admin, { kelas: 'uji', jumlah: satu + 1 }, 'failed-precondition');
+    assert.equal(await jumlah('uji'), satu);
+    assert.deepEqual(await panggil('kosongkanJadwal', admin, { kelas: 'uji', jumlah: satu }), { jumlah: satu });
+    assert.deepEqual([await jumlah('uji'), await jumlah('xi-b')], [0, lain]);
+    const semua = await jumlah();
+    assert.deepEqual(await panggil('kosongkanJadwal', admin, { jumlah: semua }), { jumlah: semua });
+    assert.equal(await jumlah(), 0);
+    assert.deepEqual(await catatan(), awal);
+    assert.deepEqual(await rekap(), sebelum);
+    // Filter rekap guru tetap memuat kelas dan mapel yang pernah diajar.
+    const f = await panggil('filterRekap', guru);
+    assert.ok(f.kelas.some((k) => k.id === 'uji') && f.mapel.some((m) => m.id === 'matematika'));
+    assert.ok(f.kelas.length <= filter.kelas.length);
   });
   await uji('impor besar dan akun massal', async () => {
     const rows = Array.from({ length: 500 }, (_, i) => ({ nisn: String(8300000000 + i), nama_siswa: 'Impor ' + i, id_kelas: 'x-ipa', jenis_kelamin: 'L' }));

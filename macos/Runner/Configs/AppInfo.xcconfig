@@ -8,7 +8,7 @@
 PRODUCT_NAME = absensi_nurul_falah
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.sianurulfahl.absensiNurulFalah
+PRODUCT_BUNDLE_IDENTIFIER = com.sianurulfalah.qr
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.sianurulfahl. All rights reserved.

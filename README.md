@@ -10,7 +10,7 @@ Siapkan Flutter dan Node.js 22 atau yang lebih baru. Demo tidak memerlukan akun 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/demo-supabase.ps1 -Target Web
 ```
 
-Ganti `Web` dengan `Emulator` atau `Phone` (HP lewat USB). Di VS Code, pilih konfigurasi **Absensi Demo** lalu tekan **F5**. Data demo disimpan di `.supabase-demo`. Untuk mengulang dari awal, hentikan server demo lalu hapus folder itu.
+Ganti `Web` dengan `Emulator` atau `Phone` (HP lewat USB). Di VS Code, konfigurasi **Absensi Online** memakai server sekolah dari `config/supabase.json`, bukan demo. Data demo disimpan di `.supabase-demo`. Untuk mengulang dari awal, hentikan server demo lalu hapus folder itu.
 
 | Username | Peran |
 | --- | --- |

@@ -18,6 +18,7 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 - Impor Excel menerima hingga 500 siswa. Kolom `id_kelas` boleh berisi nama kelas. NISN yang kehilangan angka nol di depan dilengkapi lagi ke 10 angka.
 - Akun massal (**Data Master > Akun > Buat akun massal**) memakai NISN atau NIP sebagai username dan kata sandi acak 8 karakter. Kata sandi dibuat di perangkat admin, hanya dapat diunduh dari halaman itu, dan tidak disimpan di server dalam bentuk terbaca.
 - Fungsi `kelola-akun` memakai `SUPABASE_SECRET_KEYS` bila tersedia, lalu kunci `service_role` lama sebagai cadangan. Supabase menghentikan kunci lama awal 2027.
+- Jadwal dapat dihapus walau sudah pernah dipakai. Sesi menyimpan kelas, guru, dan mata pelajarannya sendiri, jadi riwayat dan rekap tetap utuh. Untuk ganti semester, gunakan **Data Master > Jadwal > Kosongkan jadwal**. Penghapusan ditolak selama ada sesi yang berjalan dari jadwal itu.
 - Data Firebase tidak disalin otomatis.
 - Proyek Firebase lama `sia-ma-nurul-falah` tidak lagi dipakai aplikasi. Audit sebelumnya menemukan aturannya mengizinkan baca dan tulis tanpa login hingga 29 Desember 2026, jadi tutup atau hapus proyek itu.
 
