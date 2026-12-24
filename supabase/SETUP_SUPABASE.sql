@@ -622,8 +622,8 @@ language plpgsql security definer set search_path = public, private, pg_temp as 
 declare r record; b jsonb; awalan text; jumlah integer := 0;
 begin
   perform private.masuk('admin');
-  if coalesce(jsonb_typeof(data -> 'rows'), '') <> 'array' or jsonb_array_length(data -> 'rows') not between 1 and 50 then
-    perform private.gagal('invalid-argument', 'Impor mendukung 1 hingga 50 siswa per berkas.');
+  if coalesce(jsonb_typeof(data -> 'rows'), '') <> 'array' or jsonb_array_length(data -> 'rows') not between 1 and 500 then
+    perform private.gagal('invalid-argument', 'Impor mendukung 1 hingga 500 siswa per berkas.');
   end if;
   for r in select value, ordinality from jsonb_array_elements(data -> 'rows') with ordinality loop
     b := r.value; awalan := 'Baris ' || (r.ordinality + 1) || ' ';
@@ -631,7 +631,7 @@ begin
       perform private.gagal('invalid-argument', 'Periksa NISN 10 angka dan jenis kelamin L/P pada baris ' || (r.ordinality + 1) || '.');
     end if;
     if not exists (select 1 from public.kelas where id = private.kunci(b,'id_kelas')) then
-      perform private.gagal('invalid-argument', 'ID kelas tidak ditemukan: ' || (b ->> 'id_kelas') || '.');
+      perform private.gagal('invalid-argument', 'Kelas tidak ditemukan pada baris ' || (r.ordinality + 1) || ': ' || (b ->> 'id_kelas') || '.');
     end if;
     begin
       insert into public.siswa (id, nisn, nis, nama_siswa, jenis_kelamin, alamat, id_kelas, nama_ortu, no_hp_ortu)

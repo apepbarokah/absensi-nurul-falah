@@ -1,9 +1,16 @@
 // Edge Function: membuat akun, mereset kata sandi, dan mengubah status akun.
-// Hanya fungsi ini yang memakai kunci service_role. Kunci itu tersedia otomatis
+// Hanya fungsi ini yang memakai kunci rahasia server. Kunci itu tersedia otomatis
 // di Supabase dan tidak boleh ditaruh di aplikasi Flutter.
 
 const url = Deno.env.get("SUPABASE_URL")!;
-const kunci = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// Kunci rahasia baru dipakai bila ada. Kunci service_role lama dihentikan Supabase
+// awal 2027. Kunci baru bukan JWT, jadi hanya dikirim lewat header apikey.
+function kunciServer(): { apikey: string; Authorization?: string } {
+  const baru = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default;
+  if (baru) return { apikey: baru };
+  const lama = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  return { apikey: lama, Authorization: "Bearer " + lama };
+}
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -24,16 +31,16 @@ const jawab = (isi: unknown, status = 200) =>
   new Response(JSON.stringify(isi), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 // deno-lint-ignore no-explicit-any
-async function api(method: string, path: string, isi?: unknown, token = kunci): Promise<{ ok: boolean; isi: any }> {
+async function api(method: string, path: string, isi?: unknown, token?: string): Promise<{ ok: boolean; isi: any }> {
   const respons = await fetch(url + path, {
     method,
-    headers: { apikey: kunci, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers: { ...kunciServer(), ...(token && { Authorization: "Bearer " + token }), "Content-Type": "application/json" },
     body: isi === undefined ? undefined : JSON.stringify(isi),
   });
   const teks = await respons.text();
   return { ok: respons.ok, isi: teks ? JSON.parse(teks) : null };
 }
-async function rpc(nama: string, data: unknown, token = kunci) {
+async function rpc(nama: string, data: unknown, token?: string) {
   const hasil = await api("POST", "/rest/v1/rpc/" + nama, { data }, token);
   if (!hasil.ok) {
     if (hasil.isi?.code === "P0001" && hasil.isi.hint) gagal(hasil.isi.hint, hasil.isi.message);
@@ -53,7 +60,7 @@ function sandiAcak() {
   return Array.from(acak, (n) => huruf[n % huruf.length]).join("");
 }
 
-async function buatAkun(pembuat: string, data: Record<string, unknown>) {
+async function buatAkun(pembuat: string | null, data: Record<string, unknown>) {
   const username = teks(data.username, "Username").toLowerCase();
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) gagal("invalid-argument", "Gunakan username 3–40 karakter tanpa spasi.");
   const role = teks(data.role, "Peran");
@@ -83,6 +90,30 @@ async function buatAkun(pembuat: string, data: Record<string, unknown>) {
     throw kesalahan;
   }
   return { uid, password };
+}
+
+// Setiap akun berdiri sendiri: satu yang gagal tidak membatalkan yang lain.
+// Tanpa pembuat, admin tidak menerima satu notifikasi per akun.
+async function buatAkunMassal(data: Record<string, unknown>) {
+  const { role, akun } = data;
+  if (role !== "siswa" && role !== "guru") gagal("invalid-argument", "Akun massal hanya untuk siswa dan guru.");
+  if (!Array.isArray(akun) || akun.length < 1 || akun.length > 20) gagal("invalid-argument", "Kirim 1 hingga 20 akun.");
+  const hasil: unknown[] = [];
+  let berikut = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (berikut < akun.length) {
+      const n = berikut++;
+      const profil = akun[n]?.profil;
+      try {
+        await buatAkun(null, { ...akun[n], role });
+        hasil[n] = { profil, ok: true };
+      } catch (kesalahan) {
+        if (!(kesalahan instanceof Gagal)) console.error(kesalahan);
+        hasil[n] = { profil, ok: false, pesan: kesalahan instanceof Gagal ? kesalahan.message : "Akun gagal dibuat. Coba lagi." };
+      }
+    }
+  }));
+  return { hasil };
 }
 
 async function kelolaAkun(pemanggil: string, data: Record<string, unknown>) {
@@ -118,6 +149,7 @@ Deno.serve(async (request: Request) => {
     }
     const { nama, data } = await request.json();
     if (nama === "buatAkun") return jawab(await buatAkun(pengguna.isi.id, data ?? {}));
+    if (nama === "buatAkunMassal") return jawab(await buatAkunMassal(data ?? {}));
     if (nama === "kelolaAkun") return jawab(await kelolaAkun(pengguna.isi.id, data ?? {}));
     gagal("invalid-argument", "Tindakan tidak dikenal.");
   } catch (kesalahan) {

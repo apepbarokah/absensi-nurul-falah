@@ -24,6 +24,8 @@ function bacaJwt(token) {
 const jauh = 4102444800;
 export const kunciPublik = jwt({ role: 'anon', exp: jauh });
 export const kunciServer = jwt({ role: 'service_role', exp: jauh });
+// Kunci rahasia baru bukan JWT. Hanya sah pada header apikey.
+const kunciRahasia = 'sb_secret_demo';
 const hash = (sandi, garam = randomBytes(8).toString('hex')) => garam + ':' + scryptSync(sandi, garam, 32).toString('hex');
 const cocok = (sandi, simpan) => hash(sandi, simpan.split(':')[0]) === simpan;
 
@@ -86,7 +88,7 @@ export async function nyalakan({ port = 54321, folder } = {}) {
       const alamat = new URL(req.url, 'http://lokal');
       const jalur = decodeURIComponent(alamat.pathname);
       const token = req.headers.authorization?.replace(/^Bearer /i, '');
-      const klaim = bacaJwt(token);
+      const klaim = !token && req.headers.apikey === kunciRahasia ? { role: 'service_role' } : bacaJwt(token);
       const json = () => (mentah.length ? JSON.parse(mentah) : {});
       const salahAuth = (status, kode, pesan) => kirim(status, { code: status, error_code: kode, msg: pesan });
 
@@ -190,7 +192,8 @@ export async function nyalakan({ port = 54321, folder } = {}) {
 
   // Edge Function asli dijalankan lewat Deno.serve tiruan.
   let fungsi;
-  globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: asal, SUPABASE_SERVICE_ROLE_KEY: kunciServer })[k] }, serve: (f) => { fungsi = f; } };
+  globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: asal, SUPABASE_SERVICE_ROLE_KEY: kunciServer,
+    SUPABASE_SECRET_KEYS: layanan.kunciLama ? undefined : JSON.stringify({ default: kunciRahasia }) })[k] }, serve: (f) => { fungsi = f; } };
   await import(new URL('supabase/functions/kelola-akun/index.ts?' + asal, akar));
   return Object.assign(layanan, { url: asal, matikan: async () => { server.close(); server.closeAllConnections(); await db.close(); } });
 }

@@ -6,9 +6,11 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/widgets/app_widgets.dart';
 import '../core/widgets/responsive_data.dart';
+import 'account_batch_screen.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
 import 'promotion_screen.dart';
+import 'student_import.dart';
 
 const schemas = {
   'siswa': [
@@ -151,39 +153,20 @@ class _MasterScreenState extends State<MasterScreen> {
       final bytes = await readPickedFile(file, 1024 * 1024);
       if (!mounted) return;
       final sheet = Excel.decodeBytes(bytes).tables.values.firstOrNull;
-      final lines = sheet?.rows ?? [];
-      if (lines.isEmpty) {
-        throw const FormatException('Berkas tidak memiliki tabel.');
-      }
-      final headers = lines.first
-          .map((cell) => cell?.value?.toString().trim().toLowerCase() ?? '')
-          .toList();
-      final requiredFields = schemas['siswa']!.where(
-        (field) => !optional.contains(field),
+      final entries = studentEntries(
+        [
+          for (final line in sheet?.rows ?? const <List<Data?>>[])
+            [for (final cell in line) cell?.value?.toString() ?? ''],
+        ],
+        schemas['siswa']!,
+        optional,
+        _catalogs['kelas'] ?? {},
       );
-      if (requiredFields.any((field) => !headers.contains(field)) ||
-          headers.toSet().length != headers.length) {
-        throw const FormatException('Gunakan header dari template siswa.');
-      }
-      final entries = <RowData>[];
-      for (final line in lines.skip(1)) {
-        final fields = <String, dynamic>{
-          for (final field in schemas['siswa']!)
-            field:
-                headers.contains(field) && headers.indexOf(field) < line.length
-                ? line[headers.indexOf(field)]?.value?.toString().trim() ?? ''
-                : '',
-        };
-        if (fields.values.any((value) => value != '')) entries.add(fields);
-      }
-      if (entries.isEmpty || entries.length > 50) {
-        throw const FormatException('Masukkan 1 hingga 50 siswa per berkas.');
-      }
       final confirmed = await confirmAction(
         context,
         title: 'Impor siswa?',
         message:
-            '${entries.length} siswa baru akan ditambahkan. Isi kolom id_kelas dengan ID kelas.',
+            '${entries.length} siswa baru akan ditambahkan. Bila ada satu baris yang salah, tidak ada yang disimpan.',
         action: 'Impor',
       );
       if (!confirmed || !mounted) return;
@@ -372,6 +355,16 @@ class _MasterScreenState extends State<MasterScreen> {
     }
   }
 
+  Future<void> _createAccounts() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AccountBatchScreen(api: widget.api),
+      ),
+    );
+    if (mounted) _first();
+  }
+
   Future<void> _promote() async {
     final done = await Navigator.push<bool>(
       context,
@@ -552,6 +545,12 @@ class _MasterScreenState extends State<MasterScreen> {
                 icon: const Icon(Icons.add),
                 label: const Text('Tambah'),
               ),
+              if (kind == 'users')
+                OutlinedButton.icon(
+                  onPressed: _changing ? null : _createAccounts,
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Buat akun massal'),
+                ),
               if (kind == 'siswa') ...[
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _importStudents,

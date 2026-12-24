@@ -17,7 +17,7 @@ async function login(username, password = sandiDemo, harus = true) {
   return r.isi.access_token;
 }
 async function panggil(nama, token, data = {}, kodeGagal) {
-  const akun = ['buatAkun', 'kelolaAkun'].includes(nama);
+  const akun = ['buatAkun', 'buatAkunMassal', 'kelolaAkun'].includes(nama);
   const r = await minta(akun ? '/functions/v1/kelola-akun' : '/rest/v1/rpc/' + nama, token, akun ? { nama, data } : { data });
   if (kodeGagal) {
     assert.equal(r.ok, false, nama + ' seharusnya ditolak');
@@ -445,6 +445,37 @@ try {
     await panggil('naikKelas', admin, { pindah: [{ dari: 'n10', ke: 'n11', siswa: ['n2'] }] }, 'failed-precondition');
     await panggil('tutupSesi', guru, { id_sesi: sesi });
     await panggil('naikKelas', admin, { pindah: [{ dari: 'n10', ke: 'n11', siswa: ['n2'] }] });
+  });
+  await uji('impor besar dan akun massal', async () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ({ nisn: String(8300000000 + i), nama_siswa: 'Impor ' + i, id_kelas: 'x-ipa', jenis_kelamin: 'L' }));
+    await panggil('imporSiswa', admin, { rows: [...rows, { ...rows[0], nisn: '8300000999' }] }, 'invalid-argument');
+    assert.equal((await panggil('imporSiswa', admin, { rows })).jumlah, 500);
+    assert.match((await panggil('imporSiswa', admin, { rows: [{ ...rows[0], nisn: '8300000998', id_kelas: 'salah' }] }, 'invalid-argument')).message, /Kelas tidak ditemukan/);
+    const akun = rows.slice(0, 20).map((r) => ({ profil: 'nisn_' + r.nisn, username: r.nisn, nama: r.nama_siswa, password: 'sandi' + r.nisn }));
+    for (const t of [guru, siswa, kepsek]) await panggil('buatAkunMassal', t, { role: 'siswa', akun }, 'permission-denied');
+    for (const data of [{ role: 'admin', akun }, { role: 'siswa', akun: [] }, { role: 'siswa', akun: [...akun, akun[0]] }, { role: 'siswa' }]) {
+      await panggil('buatAkunMassal', admin, data, 'invalid-argument');
+    }
+    const [{ n }] = await sql('select count(*)::int as n from notifikasi');
+    // Satu baris yang gagal tidak menggagalkan baris lain dan tidak meninggalkan akun.
+    const campur = [...akun.slice(0, 18), { ...akun[18], profil: 'uji' }, { ...akun[19], username: 'a b' }];
+    const { hasil } = await panggil('buatAkunMassal', admin, { role: 'siswa', akun: campur });
+    assert.deepEqual(hasil.map((h) => h.profil), campur.map((a) => a.profil));
+    assert.deepEqual(hasil.map((h) => h.ok), [...Array(18).fill(true), false, false]);
+    assert.match(hasil[18].pesan, /sudah terhubung/);
+    assert.equal((await sql("select 1 from auth.users where email like $1", [akun[18].username + '%'])).length, 0);
+    assert.equal((await sql('select count(*)::int as n from notifikasi'))[0].n, n);
+    const masuk = await panggil('profilSaya', await login(akun[0].username, akun[0].password));
+    assert.deepEqual([masuk.nama, masuk.kelas], ['Impor 0', 'X IPA']);
+    const ulang = await panggil('buatAkunMassal', admin, { role: 'siswa', akun: akun.slice(0, 1) });
+    assert.equal(ulang.hasil[0].ok, false);
+    await login(akun[0].username, akun[0].password);
+    // Kunci lama tetap dipakai bila kunci baru belum tersedia di proyek.
+    s.kunciLama = true;
+    assert.equal((await panggil('buatAkunMassal', admin, { role: 'siswa', akun: akun.slice(19) })).hasil[0].ok, true);
+    s.kunciLama = false;
+    await sql("delete from users where username like '83000%'");
+    await sql("delete from siswa where nisn like '83000%'");
   });
   await uji('skema aman dijalankan ulang dan data tetap', async () => {
     const [{ n }] = await sql('select count(*)::int as n from absensi');

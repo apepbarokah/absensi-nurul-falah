@@ -62,7 +62,7 @@ class SchoolError implements Exception {
 class SchoolApi {
   SchoolApi(this._client);
   final SupabaseClient _client;
-  static const _accountCalls = {'buatAkun', 'kelolaAkun'};
+  static const _accountCalls = {'buatAkun', 'buatAkunMassal', 'kelolaAkun'};
 
   Future<RowData> call(String name, [RowData data = const {}]) async {
     final result = switch (name) {

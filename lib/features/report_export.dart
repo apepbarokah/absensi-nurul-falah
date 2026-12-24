@@ -373,6 +373,49 @@ Uint8List createGateExcel(
   return Uint8List.fromList(bytes);
 }
 
+const excelType =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/// Excel menolak beberapa tanda baca dan nama lembar di atas 31 huruf.
+String _sheetName(String room, int index) {
+  final title = room.replaceAll(RegExp(r'[:\\/?*\[\]]'), ' ').trim();
+  final suffix = ' ${index + 1}';
+  final prefix = title.isEmpty ? 'Kelas' : title;
+  return '${prefix.substring(0, prefix.length.clamp(0, 31 - suffix.length))}$suffix';
+}
+
+/// Daftar akun baru untuk dibagikan, satu lembar per kelas.
+Uint8List createAccountExcel(List<RowData> accounts) {
+  final workbook = Excel.createExcel();
+  final rooms = <String, List<RowData>>{};
+  for (final account in accounts) {
+    rooms.putIfAbsent(valueOf(account, 'kelas'), () => []).add(account);
+  }
+  for (final (index, name) in (rooms.keys.toList()..sort()).indexed) {
+    final sheet = workbook[_sheetName(name, index)];
+    sheet.appendRow(
+      const [
+        'Kelas',
+        'Nama',
+        'Username',
+        'Kata sandi',
+      ].map(TextCellValue.new).toList(),
+    );
+    final people = rooms[name]!
+      ..sort((a, b) => valueOf(a, 'nama').compareTo(valueOf(b, 'nama')));
+    for (final account in people) {
+      sheet.appendRow([
+        for (final key in const ['kelas', 'nama', 'username', 'password'])
+          TextCellValue(valueOf(account, key)),
+      ]);
+    }
+  }
+  workbook.delete('Sheet1');
+  final bytes = workbook.encode();
+  if (bytes == null) throw StateError('Excel gagal dibuat.');
+  return Uint8List.fromList(bytes);
+}
+
 /// Lembar pertama berisi ringkasan. Rincian per kelas hanya ada bila
 /// [details] benar, karena data ringkas dari server tidak memuat sesi.
 Uint8List createAttendanceExcel(
@@ -417,14 +460,7 @@ Uint8List createAttendanceExcel(
   }
   if (details) {
     for (final (index, room) in rooms.indexed) {
-      final title = valueOf(
-        room.first,
-        'kelas',
-      ).replaceAll(RegExp(r'[:\\/?*\[\]]'), ' ').trim();
-      final suffix = ' ${index + 1}';
-      final prefix = title.isEmpty ? 'Kelas' : title;
-      final sheet =
-          workbook['${prefix.substring(0, prefix.length.clamp(0, 31 - suffix.length))}$suffix'];
+      final sheet = workbook[_sheetName(valueOf(room.first, 'kelas'), index)];
       sheet.appendRow(_attendanceHeaders.map(TextCellValue.new).toList());
       for (final row in room) {
         sheet.appendRow(_cells(row).map(TextCellValue.new).toList());
