@@ -56,7 +56,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 43);
+    assert.equal(semua.length, 44);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun', 'pulihkanCadangan']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -483,6 +483,44 @@ try {
     await panggil('tutupSesi', guru, { id_sesi: (await panggil('buatSesi', guru, { id_jadwal: libur, mode: 'manual' })).id_sesi });
     assert.deepEqual(await sql('select * from absensi_harian where tanggal = $1 order by id', [hariIni]), catatan);
     await sql('update pengaturan_gerbang set datang_mulai = $1, datang_batas = $2, datang_tutup = $3, hari_aktif = $4', [lama[0].datang_mulai, lama[0].datang_batas, lama[0].datang_tutup, lama[0].hari_aktif]);
+  });
+  await uji('pantauan sesi: pelajaran tanpa absensi terlihat', async () => {
+    for (const t of [guru, siswa]) await panggil('pantauSesi', t, {}, 'permission-denied');
+    for (const tanggal of ['2099-01-01', '2020-01-01', 'x']) await panggil('pantauSesi', admin, { tanggal }, 'invalid-argument');
+    const [{ kemarin, dow }] = await sql("select ($1::date - 1)::text kemarin, extract(dow from $1::date - 1)::int dow", [hariIni]);
+    const lihat = async (tanggal) => (await panggil('pantauSesi', kepsek, { tanggal })).rows.filter((r) => r.jam_mulai.startsWith('05:') && !r.id_sesi?.startsWith('contoh-'));
+    // Kemarin: satu jadwal mingguan tanpa sesi, satu dengan sesi, dan satu sesi yang jadwalnya sudah diganti ID baru.
+    await sql(`insert into jadwal(id, id_kelas, id_guru, id_mapel, hari, tanggal_jadwal, jam_mulai, jam_selesai) values
+      ('pantau-a', 'uji', 'guru-b', 'bahasa', $1::int, null, '05:00', '05:20'), ('pantau-b', 'uji', 'guru-b', 'bahasa', $1::int, null, '05:20', '05:40'),
+      ('pantau-c', 'uji', 'guru-b', 'bahasa', $1::int, null, '05:40', '05:59'), ('pantau-lain', 'uji', 'guru-b', 'bahasa', ($1::int + 1) % 7, null, '05:00', '05:20')`, [dow]);
+    await sql(`insert into sesi_absensi(id, id_kelas, id_guru, id_mapel, tanggal, jam_dibuka, batas_tepat_waktu, jam_ditutup, status_sesi)
+      select i, 'uji', 'guru-b', 'bahasa', $1::date, private.pada($1::date, j), private.pada($1::date, j), private.pada($1::date, '05:59'), 'ditutup'
+      from (values ('pantau-b_' || $1, '05:21'), ('jadwal-lama_' || $1, '05:41'), ('pantau-yatim', '05:10')) v(i, j)`, [kemarin]);
+    await sql("update sesi_absensi set id_kelas = 'xi-b' where id = 'pantau-yatim'");
+    await sql("insert into absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh) values ('p1', 'pantau-b_' || $1, 'nara', 'terlambat', 'guru'), ('p2', 'pantau-b_' || $1, 'rana', 'alpa', 'sistem')", [kemarin]);
+    const inti = (r) => [r.jam_mulai, r.status, r.id_sesi, r.hadir, r.jumlah];
+    assert.deepEqual((await lihat(kemarin)).map(inti), [
+      ['05:00', 'kosong', null, 0, 0], ['05:10', 'selesai', 'pantau-yatim', 0, 0],
+      ['05:20', 'selesai', 'pantau-b_' + kemarin, 1, 2], ['05:40', 'selesai', 'jadwal-lama_' + kemarin, 0, 0]]);
+    // Hari libur tidak menghitung jadwal yang kosong.
+    await panggil('simpanLibur', admin, { dari: kemarin, sampai: kemarin, nama: 'Libur uji' });
+    assert.deepEqual((await lihat(kemarin)).map((r) => r.status), ['selesai', 'selesai', 'selesai']);
+    await panggil('hapusLibur', admin, { dari: kemarin, sampai: kemarin });
+    // Hari ini: belum dibuka, berjalan, lalu selesai. Beranda memakai hitungan yang sama.
+    await slot('pantau-hari'); await sql("update jadwal set id_mapel = 'bahasa' where id = 'pantau-hari'");
+    const cari = async () => (await panggil('pantauSesi', admin)).rows;
+    const sebelum = (await cari()).filter((r) => r.status === 'belum_dibuka').length;
+    assert.ok(sebelum >= 1);
+    const p = (await panggil('berandaData', kepsek)).pelajaran; const semua = await cari();
+    assert.deepEqual(p, { jumlah: semua.length, kosong: semua.filter((r) => r.status === 'kosong').length, belum_dibuka: sebelum });
+    const sesi = (await panggil('buatSesi', guru, { id_jadwal: 'pantau-hari', mode: 'manual' })).id_sesi;
+    const status = async () => (await cari()).find((r) => r.id_sesi === sesi).status;
+    assert.equal(await status(), 'berjalan');
+    await panggil('tutupSesi', guru, { id_sesi: sesi });
+    assert.equal(await status(), 'selesai');
+    await sql("delete from absensi where id in ('p1', 'p2')");
+    await sql("delete from sesi_absensi where id like 'pantau-b%' or id like 'jadwal-lama%' or id = 'pantau-yatim'");
+    await sql("delete from jadwal where id in ('pantau-a', 'pantau-b', 'pantau-c', 'pantau-lain')");
   });
   await uji('siswa lulus atau keluar: hilang dari absensi baru, tetap ada di riwayat', async () => {
     await sql(`insert into siswa(id, nisn, nama_siswa, jenis_kelamin, id_kelas) values ('pergi', '8100000001', 'Siswa Pergi', 'L', 'uji')`);

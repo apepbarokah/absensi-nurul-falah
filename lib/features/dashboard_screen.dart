@@ -9,6 +9,7 @@ import '../core/widgets/app_widgets.dart';
 import 'attendance_screen.dart';
 import 'gate_screen.dart';
 import 'holiday_screen.dart';
+import 'monitor_screen.dart';
 import 'report_screen.dart';
 import 'school_api.dart';
 
@@ -341,6 +342,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             if (_principal)
               _quick(
+                'pantau',
+                Icons.fact_check_outlined,
+                'Pantau pelajaran',
+                lessonSummary(data['pelajaran']) ??
+                    'Lihat pelajaran yang belum diabsen',
+                onTap: _monitor,
+              ),
+            if (_principal)
+              _quick(
                 'rekap',
                 Icons.bar_chart,
                 'Lihat rekap kelas',
@@ -386,6 +396,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'Absensi gerbang',
                   gateSummary(data['gerbang']) ??
                       'Tampilkan QR datang dan pulang',
+                ),
+                _quick(
+                  'pantau',
+                  Icons.fact_check_outlined,
+                  'Pantau pelajaran',
+                  lessonSummary(data['pelajaran']) ??
+                      'Lihat pelajaran yang belum diabsen',
+                  onTap: _monitor,
                 ),
                 _quick(
                   'data-master/siswa',
@@ -648,6 +666,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final last = _recent(data).first['id_sesi'];
     return data.where((row) => row['id_sesi'] == last).toList();
   }
+
+  void _monitor() => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (context) => MonitorScreen(api: widget.api)),
+  );
 
   Widget _quick(
     String path,

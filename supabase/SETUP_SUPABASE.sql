@@ -1173,6 +1173,8 @@ begin
       (select count(*) from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now()),
       h.semua, h.hadir, h.alpa, b.semua, b.hadir),
     'gerbang', v_gerbang,
+    'pelajaran', (select jsonb_build_object('jumlah', count(*), 'kosong', count(*) filter (where status = 'kosong'),
+      'belum_dibuka', count(*) filter (where status = 'belum_dibuka')) from private.pantau(hari)),
     'sessions', coalesce((select jsonb_agg(private.sesi_json(id) order by jam_dibuka) from (select id, jam_dibuka
       from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now() order by jam_dibuka limit 30) x), '[]'));
 end $$;
@@ -1586,6 +1588,43 @@ begin
   return jsonb_build_object('jumlah', jumlah);
 end $$;
 
+-- Jadwal satu tanggal beserta sesinya. Sesi yang jadwalnya sudah dihapus dicocokkan lewat kelas, guru,
+-- mapel, dan jam, karena jadwal yang diimpor ulang mendapat ID baru. Pada hari libur hanya sesi yang ada yang tampil.
+create or replace function private.pantau(hari_ini date) returns table(id_sesi text, id_kelas text, id_guru text, id_mapel text, mulai text, selesai text, status text)
+language sql stable security definer set search_path = public, private, pg_temp as $$
+  with x as (
+    select s.*, s.status_sesi = 'aktif' and s.jam_ditutup > now() as jalan from public.sesi_absensi s where s.tanggal = hari_ini
+  ), j as (
+    select j.*, (select x.id from x where x.id = j.id || '_' || hari_ini::text or (x.id_jadwal is null and x.id_kelas = j.id_kelas and x.id_guru = j.id_guru and x.id_mapel = j.id_mapel
+        and x.jam_dibuka >= private.pada(hari_ini, j.jam_mulai) and x.jam_dibuka < private.pada(hari_ini, j.jam_selesai))
+        order by x.id = j.id || '_' || hari_ini::text desc, x.jam_dibuka limit 1) as sesi
+    from public.jadwal j where case when j.tanggal_jadwal is null then j.hari = extract(dow from hari_ini) else j.tanggal_jadwal = hari_ini end
+  )
+  select j.sesi, j.id_kelas, j.id_guru, j.id_mapel, j.jam_mulai, j.jam_selesai, case when x.id is not null then case when x.jalan then 'berjalan' else 'selesai' end
+      when now() >= private.pada(hari_ini, j.jam_selesai) then 'kosong' when now() >= private.pada(hari_ini, j.jam_mulai) then 'belum_dibuka' else 'nanti' end
+    from j left join x on x.id = j.sesi where x.id is not null or private.libur(hari_ini) is null
+  union all
+  select x.id, x.id_kelas, x.id_guru, x.id_mapel, to_char(x.jam_dibuka at time zone 'Asia/Jakarta', 'HH24:MI'),
+      to_char(x.jam_ditutup at time zone 'Asia/Jakarta', 'HH24:MI'), case when x.jalan then 'berjalan' else 'selesai' end
+    from x where x.id not in (select sesi from j where sesi is not null) $$;
+
+create or replace function public."pantauSesi"(data jsonb default '{}') returns jsonb
+language plpgsql stable security definer set search_path = public, private, pg_temp as $$
+declare hari date;
+begin
+  perform private.masuk('admin','kepala_sekolah');
+  hari := private.tanggal(coalesce(data ->> 'tanggal', private.hari_ini()::text), 'Tanggal');
+  if hari > private.hari_ini() or hari < private.hari_ini() - 31 then
+    perform private.gagal('invalid-argument', 'Pilih tanggal dalam 31 hari terakhir.');
+  end if;
+  return jsonb_build_object('libur', private.libur(hari), 'rows', coalesce((
+    select jsonb_agg(jsonb_build_object('id_sesi', p.id_sesi, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru, 'jam_mulai', p.mulai,
+        'jam_selesai', p.selesai, 'status', p.status, 'hadir', a.hadir, 'jumlah', a.jumlah) order by p.mulai, k.nama_kelas, m.nama_mapel)
+    from private.pantau(hari) p join public.kelas k on k.id = p.id_kelas join public.mata_pelajaran m on m.id = p.id_mapel join public.guru g on g.id = p.id_guru
+      cross join lateral (select count(*) filter (where status_absensi in ('hadir','terlambat')) as hadir, count(*) as jumlah
+        from public.absensi where absensi.id_sesi = p.id_sesi) a), '[]'));
+end $$;
+
 -- ========================================================== Cadangan data
 -- Urutan pemulihan: tabel yang dirujuk lebih dulu. Token QR dan notifikasi tidak dicadangkan.
 create or replace function private.tabel_cadangan(p_nama text, out skema text, out kunci text, out tipe text) returns record
@@ -1667,7 +1706,7 @@ begin
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
       'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','imporGuru','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
-      'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
+      'filterRekap','berandaData','pantauSesi','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','hariLibur','simpanLibur','hapusLibur','cadanganData','pulihkanCadangan')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);
     if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun','pulihkanCadangan') then
