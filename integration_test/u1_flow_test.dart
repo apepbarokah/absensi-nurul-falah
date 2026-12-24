@@ -97,6 +97,17 @@ void main() {
       );
 
       if (role == 'admin') {
+        // Tombol kembali naik satu tingkat, tidak langsung keluar.
+        router().go('/admin/data-master/siswa');
+        await tester.pumpAndSettle();
+        for (final path in ['/admin/data-master', '/admin/beranda']) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(router().routeInformationProvider.value.uri.path, path);
+        }
+        await tester.binding.handlePopRoute();
+        await waitFor(tester, find.textContaining('sekali lagi'));
+
         router().go('/siswa/scan-qr');
         await tester.pumpAndSettle();
         expect(

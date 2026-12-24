@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'auth_service.dart';
+import 'core/app_theme.dart';
+import 'core/widgets/motion.dart';
 import 'core/widgets/school_logo.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -52,22 +54,18 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final brand = theme.colorScheme.primary;
     const title = 'SIA MA Nurul Falah';
 
     Widget identity({required bool wide}) => Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SchoolLogo(size: 90),
+        const LogoBadge(size: 104),
         const SizedBox(height: 18),
         Text(
           title,
           textAlign: TextAlign.center,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            color: brand,
-            fontWeight: FontWeight.w800,
-          ),
+          style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white),
         ),
         const SizedBox(height: 6),
         Text(
@@ -75,14 +73,15 @@ class _LoginScreenState extends State<LoginScreen> {
               ? 'Sistem informasi absensi siswa berbasis QR.'
               : 'Sistem Informasi Absensi QR',
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white),
         ),
       ],
     );
 
     final form = Card(
+      margin: EdgeInsets.zero,
+      elevation: 8,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: AutofillGroup(
@@ -149,29 +148,33 @@ class _LoginScreenState extends State<LoginScreen> {
                   alignment: Alignment.centerRight,
                   child: Text(
                     'Lupa kata sandi? Hubungi admin.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: brand),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            semanticsLabel: 'Sedang masuk',
+                PressScale(
+                  child: FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    child: _busy
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              semanticsLabel: 'Sedang masuk',
+                            ),
+                          )
+                        : const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Masuk'),
+                              SizedBox(width: 8),
+                              Icon(Icons.login, size: 18),
+                            ],
                           ),
-                        )
-                      : const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('Masuk'),
-                            SizedBox(width: 8),
-                            Icon(Icons.login, size: 18),
-                          ],
-                        ),
+                  ),
                 ),
               ],
             ),
@@ -181,93 +184,116 @@ class _LoginScreenState extends State<LoginScreen> {
     );
 
     return Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, viewport) {
-            final wide = viewport.maxWidth >= 800;
-            if (kIsWeb && wide) {
-              return Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1320),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 470),
-                            padding: const EdgeInsets.all(36),
-                            alignment: Alignment.bottomLeft,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEAF1FF),
-                              borderRadius: BorderRadius.circular(24),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Brand.blue,
+              Brand.blueMid,
+              MediaQuery.sizeOf(context).width >= 800
+                  ? Brand.blueSoft
+                  : Brand.page,
+            ],
+            stops: const [0, .45, .85],
+          ),
+        ),
+        child: SizedBox.expand(
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, viewport) {
+                final wide = viewport.maxWidth >= 800;
+                if (kIsWeb && wide) {
+                  return Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1320),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                  minHeight: 470,
+                                ),
+                                padding: const EdgeInsets.all(36),
+                                alignment: Alignment.bottomLeft,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: .14),
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const LogoBadge(size: 104),
+                                    const SizedBox(height: 28),
+                                    Text(
+                                      title,
+                                      style: theme.textTheme.displaySmall
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -1.4,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      'Absensi dan rekap kehadiran siswa',
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(color: Colors.white),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
+                            const SizedBox(width: 32),
+                            Expanded(
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 460,
+                                  ),
+                                  child: form,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: wide ? 48 : 20,
+                      vertical: 28,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: wide ? 900 : 420),
+                      child: wide
+                          ? Row(
                               children: [
-                                const SchoolLogo(size: 84),
+                                Expanded(child: identity(wide: true)),
+                                const SizedBox(width: 48),
+                                Expanded(child: form),
+                              ],
+                            )
+                          : Column(
+                              children: [
+                                identity(wide: false),
                                 const SizedBox(height: 28),
-                                Text(
-                                  title,
-                                  style: theme.textTheme.displaySmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -1.4,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  'Absensi dan rekap kehadiran siswa',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
+                                form,
                               ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 32),
-                        Expanded(
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 460),
-                              child: form,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
-                ),
-              );
-            }
-            return Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                  horizontal: wide ? 48 : 20,
-                  vertical: 28,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: wide ? 900 : 420),
-                  child: wide
-                      ? Row(
-                          children: [
-                            Expanded(child: identity(wide: true)),
-                            const SizedBox(width: 48),
-                            Expanded(child: form),
-                          ],
-                        )
-                      : Column(
-                          children: [
-                            identity(wide: false),
-                            const SizedBox(height: 28),
-                            form,
-                          ],
-                        ),
-                ),
-              ),
-            );
-          },
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

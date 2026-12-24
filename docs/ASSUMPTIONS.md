@@ -54,4 +54,9 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 
 ## Tampilan
 
+- Tampilan mengikuti referensi pengguna: kepala biru yang memudar, kartu putih membulat, tombol utama hitam, dan navigasi bawah melayang. Warna dan bentuk diatur di `lib/core/app_theme.dart`.
+- Tombol mengecil saat ditekan, dan aplikasi dibuka dengan logo yang membesar dan memudar. Animasi dimatikan bila perangkat meminta gerak dikurangi.
+- Tombol kembali Android berpindah ke menu sebelumnya atau beranda. Di beranda dan halaman masuk, aplikasi baru ditutup setelah ditekan dua kali dalam 2 detik.
+- Pencarian di beranda hanya untuk admin, dan membuka Data Master > Siswa dengan kata yang diketik.
+- Font memakai bawaan Flutter.
 Penyegaran visual memakai frame PNG ekspor Figma yang diberikan pengguna. Logo resmi dipakai di login, header, dan kop PDF. Peran login tetap diperoleh dari akun agar pilihan tampilan tidak mengubah hak akses.

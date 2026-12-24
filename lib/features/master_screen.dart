@@ -104,9 +104,15 @@ String labelOf(String key) =>
     '${key[0].toUpperCase()}${key.substring(1).replaceAll('_', ' ')}';
 
 class MasterScreen extends StatefulWidget {
-  const MasterScreen({super.key, required this.api, required this.kind});
+  const MasterScreen({
+    super.key,
+    required this.api,
+    required this.kind,
+    this.initialQuery = '',
+  });
   final SchoolApi api;
   final String kind;
+  final String initialQuery;
   @override
   State<MasterScreen> createState() => _MasterScreenState();
 }
@@ -244,9 +250,9 @@ class _MasterScreenState extends State<MasterScreen> {
     }
   }
 
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.initialQuery);
   final _pages = <String>[];
-  String _query = '';
+  late String _query = widget.initialQuery;
   String _class = '';
   String _state = 'aktif';
   bool _grid = false;

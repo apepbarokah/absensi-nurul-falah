@@ -8,12 +8,13 @@ import 'app_shell.dart';
 import 'auth_service.dart';
 import 'core/app_theme.dart';
 import 'core/widgets/app_widgets.dart';
+import 'core/widgets/motion.dart';
 import 'features/school_api.dart';
 import 'login_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const _Bootstrap());
+  runApp(const LaunchReveal(child: _Bootstrap()));
 }
 
 class _Bootstrap extends StatefulWidget {
@@ -93,7 +94,8 @@ class _MyAppState extends State<MyApp> {
       GoRoute(path: '/', builder: (context, state) => const SizedBox.shrink()),
       GoRoute(
         path: '/masuk',
-        builder: (context, state) => LoginScreen(signIn: _auth.signIn),
+        builder: (context, state) =>
+            ExitGuard(child: LoginScreen(signIn: _auth.signIn)),
       ),
       GoRoute(
         path: '/sesi',
@@ -101,29 +103,31 @@ class _MyAppState extends State<MyApp> {
           listenable: _session,
           builder: (context, child) {
             final error = _session.error;
-            return Scaffold(
-              body: error == null
-                  ? const SkeletonList()
-                  : EmptyState(
-                      icon: Icons.error_outline,
-                      title: authMessage(
-                        error,
-                        fallback: 'Data akun gagal dimuat. Periksa koneksi lalu coba lagi.',
+            return ExitGuard(
+              child: Scaffold(
+                body: error == null
+                    ? const SkeletonList()
+                    : EmptyState(
+                        icon: Icons.error_outline,
+                        title: authMessage(
+                          error,
+                          fallback: 'Data akun gagal dimuat. Periksa koneksi lalu coba lagi.',
+                        ),
+                        action: Wrap(
+                          spacing: 8,
+                          children: [
+                            FilledButton(
+                              onPressed: _session.retry,
+                              child: const Text('Coba lagi'),
+                            ),
+                            TextButton(
+                              onPressed: _session.signOut,
+                              child: const Text('Keluar'),
+                            ),
+                          ],
+                        ),
                       ),
-                      action: Wrap(
-                        spacing: 8,
-                        children: [
-                          FilledButton(
-                            onPressed: _session.retry,
-                            child: const Text('Coba lagi'),
-                          ),
-                          TextButton(
-                            onPressed: _session.signOut,
-                            child: const Text('Keluar'),
-                          ),
-                        ],
-                      ),
-                    ),
+              ),
             );
           },
         ),
@@ -148,6 +152,7 @@ class _MyAppState extends State<MyApp> {
             auth: _auth,
             signOut: _session.signOut,
             section: state.pathParameters['section']!,
+            query: state.uri.queryParameters['cari'],
             detail: state.pathParameters['detail'],
           );
         },

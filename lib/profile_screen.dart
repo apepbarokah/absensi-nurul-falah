@@ -102,7 +102,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            FilledButton.tonalIcon(
+            OutlinedButton.icon(
               onPressed: () async {
                 final changed = await showDialog<bool>(
                   context: context,

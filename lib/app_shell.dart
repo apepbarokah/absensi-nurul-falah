@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'auth_service.dart';
+import 'core/app_theme.dart';
+import 'core/widgets/motion.dart';
 import 'core/widgets/school_logo.dart';
 import 'features/backup.dart';
 import 'features/attendance_screen.dart';
@@ -78,12 +80,16 @@ class AppShell extends StatefulWidget {
     required this.signOut,
     required this.section,
     this.detail,
+    this.query,
   });
   final Account account;
   final AuthService auth;
   final Future<void> Function() signOut;
   final String section;
   final String? detail;
+
+  /// Kata pencarian dari beranda untuk layar data.
+  final String? query;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -93,6 +99,19 @@ class _AppShellState extends State<AppShell> {
   late final _api = widget.auth.api;
 
   void _open(String path) => context.go('/${widget.account.role.code}/$path');
+
+  /// Kembali satu tingkat: dari rincian ke menunya, dari menu ke beranda.
+  bool _back() {
+    if (widget.detail != null) {
+      _open('data-master');
+      return true;
+    }
+    if (widget.section != 'beranda') {
+      _open('beranda');
+      return true;
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -134,8 +153,9 @@ class _AppShellState extends State<AppShell> {
         ],
       ),
       'data-master' => MasterScreen(
-        key: ValueKey(widget.detail),
+        key: ValueKey('${widget.detail} ${widget.query}'),
         api: _api,
+        initialQuery: widget.query ?? '',
         kind: switch (widget.detail) {
           'akun' => 'users',
           'mata-pelajaran' => 'mata_pelajaran',
@@ -152,120 +172,143 @@ class _AppShellState extends State<AppShell> {
     };
 
     final desktop = kIsWeb && MediaQuery.sizeOf(context).width >= 800;
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        titleSpacing: 20,
-        toolbarHeight: desktop ? 64 : 72,
-        title: desktop
-            ? _DashboardNavigation(
-                destinations: destinations,
-                selected: widget.section,
-                onOpen: _open,
-              )
-            : Row(
-                children: [
-                  const SchoolLogo(size: 32),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      widget.section == 'beranda'
-                          ? 'SIA MA Nurul Falah'
-                          : title,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontWeight: FontWeight.w700,
+    final home = widget.section == 'beranda';
+    // Selain beranda, isi berada di lembaran membulat di bawah kepala biru.
+    Widget sheet(Widget child) => home
+        ? child
+        : ColoredBox(
+            color: Brand.blue,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+              child: Material(color: Brand.page, child: child),
+            ),
+          );
+    return ExitGuard(
+      onBack: _back,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          titleSpacing: 16,
+          toolbarHeight: desktop ? 72 : 68,
+          title: desktop
+              ? _DashboardNavigation(
+                  destinations: destinations,
+                  selected: widget.section,
+                  onOpen: _open,
+                )
+              : Row(
+                  children: [
+                    if (widget.detail == null) ...[
+                      const LogoBadge(),
+                      const SizedBox(width: 10),
+                    ],
+                    Flexible(
+                      child: Text(
+                        home ? 'SIA MA Nurul Falah' : title,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+          leading: widget.detail == null
+              ? null
+              : BackButton(onPressed: () => _open('data-master')),
+          actions: [
+            Builder(
+              builder: (context) {
+                final count = account.unread;
+                return IconButton(
+                  tooltip: count == 0
+                      ? 'Notifikasi'
+                      : 'Notifikasi, ${count >= 100 ? '99 lebih' : count} belum dibaca',
+                  onPressed: () => _open('notifikasi'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: .16),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: Badge(
+                    isLabelVisible: count > 0,
+                    label: Text(count >= 100 ? '99+' : '$count'),
+                    child: const Icon(Icons.notifications_outlined),
+                  ),
+                );
+              },
+            ),
+            if (widget.section != 'profil' || desktop) ...[
+              const SizedBox(width: 6),
+              IconButton(
+                onPressed: () => _open('profil'),
+                tooltip: 'Buka profil',
+                icon: Text(
+                  account.role.label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Brand.blueInk,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: const StadiumBorder(),
+                ),
+              ),
+            ],
+            const SizedBox(width: 12),
+          ],
+        ),
+        bottomNavigationBar: desktop
+            ? null
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                  child: Material(
+                    color: Colors.white,
+                    elevation: 8,
+                    shadowColor: Brand.shadow,
+                    borderRadius: BorderRadius.circular(32),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: NavigationBar(
+                        selectedIndex: navIndex < 0 ? 0 : navIndex,
+                        indicatorColor: navIndex < 0
+                            ? Colors.transparent
+                            : null,
+                        labelBehavior:
+                            NavigationDestinationLabelBehavior.alwaysShow,
+                        onDestinationSelected: (index) =>
+                            _open(tabs[index].path),
+                        destinations: [
+                          for (final entry in tabs)
+                            NavigationDestination(
+                              icon: Icon(entry.icon),
+                              label: entry.label,
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ),
-        backgroundColor: desktop ? const Color(0xFFEFF4FF) : null,
-        leading: widget.detail == null
-            ? null
-            : BackButton(onPressed: () => _open('data-master')),
-        actions: [
-          Builder(
-            builder: (context) {
-              final count = account.unread;
-              return IconButton(
-                tooltip: count == 0
-                    ? 'Notifikasi'
-                    : 'Notifikasi, ${count >= 100 ? '99 lebih' : count} belum dibaca',
-                onPressed: () => _open('notifikasi'),
-                icon: Badge(
-                  isLabelVisible: count > 0,
-                  label: Text(count >= 100 ? '99+' : '$count'),
-                  child: const Icon(Icons.notifications_outlined),
-                ),
-              );
-            },
-          ),
-          if (widget.section != 'profil' || desktop)
-            IconButton(
-              onPressed: () => _open('profil'),
-              tooltip: 'Buka profil',
-              icon: Text(
-                account.role.label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
                 ),
               ),
-              style: IconButton.styleFrom(
-                backgroundColor: const Color(0xFFEFF4FF),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      bottomNavigationBar: desktop
-          ? null
-          : DecoratedBox(
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: Color(0xFFE2EAF7))),
-              ),
-              child: NavigationBar(
-                selectedIndex: navIndex < 0 ? 0 : navIndex,
-                indicatorColor: navIndex < 0 ? Colors.transparent : null,
-                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                onDestinationSelected: (index) => _open(tabs[index].path),
-                destinations: [
-                  for (final entry in tabs)
-                    NavigationDestination(
-                      icon: Icon(entry.icon),
-                      label: entry.label,
-                    ),
-                ],
-              ),
-            ),
-      body: desktop
-          ? ColoredBox(
-              color: const Color(0xFFF3F6FC),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1320),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: double.infinity,
-                    child: Material(
-                      color: widget.section == 'beranda'
-                          ? const Color(0xFFF3F6FC)
-                          : Colors.white,
+        body: desktop
+            ? sheet(
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1180),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: double.infinity,
                       child: page,
                     ),
                   ),
                 ),
-              ),
-            )
-          : page,
+              )
+            : sheet(page),
+      ),
     );
   }
 }
@@ -283,21 +326,16 @@ class _DashboardNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Row(
       children: [
-        const SchoolLogo(size: 36),
+        const LogoBadge(),
         const SizedBox(width: 10),
         Flexible(
           flex: 1,
           child: Text(
             'SIA MA Nurul Falah',
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              color: colors.onSurface,
-              fontWeight: FontWeight.w800,
-            ),
+            style: const TextStyle(fontSize: 16),
           ),
         ),
         const SizedBox(width: 28),
@@ -316,15 +354,12 @@ class _DashboardNavigation extends StatelessWidget {
                       onPressed: () => onOpen(entry.path),
                       style: TextButton.styleFrom(
                         backgroundColor: entry.path == selected
-                            ? colors.primary
+                            ? Colors.white
                             : null,
                         foregroundColor: entry.path == selected
-                            ? colors.onPrimary
-                            : colors.onSurface,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                            ? Brand.blueInk
+                            : Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
                       icon: Icon(entry.icon, size: 18),
                       label: Text(entry.label),

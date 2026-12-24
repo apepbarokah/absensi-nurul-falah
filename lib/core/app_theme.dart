@@ -1,42 +1,70 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'widgets/motion.dart';
+
 /// Teks bawaan seperti pemilih tanggal dan jam selalu berbahasa Indonesia,
 /// apa pun bahasa perangkatnya.
 const appLocale = Locale('id');
 
+/// Warna dasar tampilan. Biru untuk kepala halaman, hitam untuk tombol utama.
+abstract final class Brand {
+  static const blue = Color(0xFF2F55D4);
+  static const blueMid = Color(0xFF4F72E0);
+  static const blueSoft = Color(0xFFE6ECFC);
+  static const blueInk = Color(0xFF2340A0);
+  static const ink = Color(0xFF17181C);
+  static const muted = Color(0xFF5B6270);
+  static const page = Color(0xFFF2F3F7);
+  static const line = Color(0xFFD9DDE6);
+  static const shadow = Color(0x1A1B2A55);
+}
+
 ThemeData buildAppTheme() {
-  const blue = Color(0xFF164EE4);
-  const paleBlue = Color(0xFFEFF4FF);
-  const border = Color(0xFFE2EAF7);
-  final scheme = ColorScheme.fromSeed(seedColor: blue).copyWith(
-    primary: blue,
-    primaryContainer: paleBlue,
-    onPrimaryContainer: const Color(0xFF0D47A1),
+  final scheme = ColorScheme.fromSeed(seedColor: Brand.blue).copyWith(
+    primary: Brand.blue,
+    primaryContainer: Brand.blueSoft,
+    onPrimaryContainer: Brand.blueInk,
     surface: Colors.white,
-    onSurface: const Color(0xFF102248),
-    onSurfaceVariant: const Color(0xFF536784),
+    onSurface: Brand.ink,
+    onSurfaceVariant: Brand.muted,
+    outlineVariant: Brand.line,
   );
+  const stadium = StadiumBorder();
+  const label = TextStyle(fontWeight: FontWeight.w700, fontSize: 14);
+  // Isi tombol mengecil sedikit saat ditekan.
+  ButtonStyle press(ButtonStyle style) =>
+      style.copyWith(foregroundBuilder: pressedContent);
+  OutlineInputBorder field(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: color, width: width),
+      );
   final theme = ThemeData(
     colorScheme: scheme,
-    scaffoldBackgroundColor: const Color(0xFFFFFFFF),
+    scaffoldBackgroundColor: Brand.page,
     appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.white,
+      backgroundColor: Brand.blue,
+      foregroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(
+        color: Colors.white,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: Colors.white,
-      indicatorColor: paleBlue,
-      height: 58,
-      indicatorShape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-      ),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: Brand.blueSoft,
+      indicatorShape: stadium,
+      height: 64,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           color: states.contains(WidgetState.selected)
-              ? blue
-              : const Color(0xFF526079),
-          size: 20,
+              ? Brand.blue
+              : Brand.muted,
+          size: 22,
         ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
@@ -46,49 +74,86 @@ ThemeData buildAppTheme() {
               ? FontWeight.w700
               : FontWeight.w500,
           color: states.contains(WidgetState.selected)
-              ? blue
-              : const Color(0xFF526079),
+              ? Brand.blue
+              : Brand.muted,
         ),
       ),
     ),
     cardTheme: CardThemeData(
       color: Colors.white,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: border),
-      ),
+      surfaceTintColor: Colors.transparent,
+      elevation: 2,
+      shadowColor: Brand.shadow,
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Color(0xFF798593)),
-      ),
+      border: field(const Color(0xFF868E9E)),
+      enabledBorder: field(const Color(0xFF868E9E)),
+      focusedBorder: field(Brand.blue, 2),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      style: press(
+        FilledButton.styleFrom(
+          backgroundColor: Brand.ink,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(48, 48),
+          shape: stadium,
+          textStyle: label,
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: press(
+        OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: Brand.ink,
+          side: const BorderSide(color: Brand.line),
+          minimumSize: const Size(48, 48),
+          shape: stadium,
+          textStyle: label,
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+      style: press(
+        TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          shape: stadium,
+          textStyle: label,
+        ),
+      ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(minimumSize: const Size(48, 48)),
+      style: press(IconButton.styleFrom(minimumSize: const Size(48, 48))),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: Colors.white,
+      selectedColor: Brand.blueSoft,
+      side: const BorderSide(color: Brand.line),
+      shape: stadium,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
   );
   return theme.copyWith(
     textTheme: theme.textTheme.copyWith(
       headlineSmall: theme.textTheme.headlineSmall?.copyWith(
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -.4,
       ),
       titleMedium: theme.textTheme.titleMedium?.copyWith(
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
       ),
     ),
   );
