@@ -174,18 +174,13 @@ class _GateScreenState extends State<GateScreen> {
   }
 
   Future<void> _edit(RowData row) async {
-    final saved = await showDialog<int>(
+    final message = await showDialog<String>(
       context: context,
       builder: (context) =>
           _GateDialog(api: widget.api, row: row, date: dateKey(_date)),
     );
-    if (saved == null || !mounted) return;
-    showAppSnackbar(
-      context,
-      saved > 0
-          ? 'Tersimpan. Alpa pada $saved pelajaran ikut diperbarui.'
-          : 'Catatan disimpan.',
-    );
+    if (message == null || !mounted) return;
+    showAppSnackbar(context, message);
     _refresh();
   }
 
@@ -691,6 +686,12 @@ class _GateDialogState extends State<_GateDialog> {
   String? _error;
   bool _busy = false;
 
+  bool get _cancelsLeave {
+    const leave = {'izin', 'sakit'};
+    return leave.contains(widget.row['status_absensi']) &&
+        !leave.contains(_status);
+  }
+
   static String? _time(Object? value) =>
       value is num ? toWib(value).toIso8601String().substring(11, 16) : null;
 
@@ -715,7 +716,17 @@ class _GateDialogState extends State<_GateDialog> {
         'keterangan': _note.text,
       });
       if (mounted) {
-        Navigator.pop(context, (result['sesi_diubah'] as num?)?.toInt() ?? 0);
+        int count(String key) => (result[key] as num?)?.toInt() ?? 0;
+        final updated = count('sesi_diubah');
+        final cancelled = count('sesi_dibatalkan');
+        Navigator.pop(
+          context,
+          updated > 0
+              ? 'Tersimpan. Alpa pada $updated pelajaran ikut diperbarui.'
+              : cancelled > 0
+              ? 'Tersimpan. Izin pada $cancelled pelajaran dibatalkan. Periksa absensinya.'
+              : 'Catatan disimpan.',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -737,6 +748,7 @@ class _GateDialogState extends State<_GateDialog> {
       children: [
         DropdownButtonFormField<String>(
           initialValue: _status,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Status'),
           items: [
             for (final entry in {
@@ -771,7 +783,15 @@ class _GateDialogState extends State<_GateDialog> {
             onClear: () => setState(() => _leave = null),
           ),
         ],
-        if (_status != 'belum')
+        if (_cancelsLeave)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Izin pada pelajaran hari itu ikut dibatalkan. Pelajaran yang sudah ditutup menjadi Alpa sampai dikoreksi.',
+            ),
+          ),
+        if (_status != 'belum') ...[
+          const SizedBox(height: 16),
           TextField(
             controller: _note,
             enabled: !_busy,
@@ -788,6 +808,7 @@ class _GateDialogState extends State<_GateDialog> {
               },
             ),
           ),
+        ],
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),

@@ -19,6 +19,8 @@ const _settings = {
 final _arrived = DateTime.utc(2026, 12, 21, 0, 10).millisecondsSinceEpoch;
 
 class _FakeApi implements SchoolApi {
+  _FakeApi({this.leave = false});
+  final bool leave;
   final calls = <(String, RowData)>[];
 
   @override
@@ -51,6 +53,8 @@ class _FakeApi implements SchoolApi {
             'tanggal': '2026-12-21',
             'id_siswa': 'b',
             'siswa': 'Bagas Pratama',
+            if (leave) 'status_absensi': 'izin',
+            if (leave) 'keterangan': 'Acara keluarga',
             'nisn': '9900000002',
             'id_kelas': 'x-ipa',
             'kelas': 'X IPA',
@@ -60,6 +64,7 @@ class _FakeApi implements SchoolApi {
       'simpanGerbang' => {
         'ok': true,
         'sesi_diubah': data['status'] == 'izin' ? 2 : 0,
+        if (leave) 'sesi_dibatalkan': 3,
       },
       _ => {'ok': true},
     };
@@ -172,6 +177,26 @@ void main() {
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Alpa pada 2 pelajaran'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Menghapus izin memperingatkan pelajaran yang ikut batal', (
+    tester,
+  ) async {
+    final api = _FakeApi(leave: true);
+    await _show(tester, GateScreen(api: api, admin: true), 360);
+    await tester.tap(find.byTooltip('Ubah catatan Bagas Pratama'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ikut dibatalkan'), findsNothing);
+    await tester.tap(find.text('Izin').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus catatan').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ikut dibatalkan'), findsOneWidget);
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Izin pada 3 pelajaran'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -398,6 +398,33 @@ try {
     assert.deepEqual([diganti.status_absensi, diganti.keterangan, diganti.dikunci, diganti.koreksi.dari, diganti.koreksi.oleh], ['izin', 'Acara keluarga', true, 'alpa', 'Pak Arif']);
     assert.equal((await cek(baru.id_sesi, 'rana')).status_absensi, 'alpa');
     assert.equal((await panggil('simpanGerbang', admin, izin)).sesi_diubah, 0);
+    // Izin diganti sakit: pelajaran yang berasal dari gerbang ikut berubah.
+    const riwayat = async () => (await sql("select count(*)::int as n from private.koreksi_absensi k join absensi a on a.id = k.id_absensi where a.id_siswa = 'rana'"))[0].n;
+    const sebelumnya = await riwayat();
+    const sakit = await panggil('simpanGerbang', admin, { ...izin, status: 'sakit', keterangan: 'Demam' });
+    assert.deepEqual([sakit.sesi_diubah, sakit.sesi_dibatalkan], [0, 0]);
+    assert.deepEqual(await cek(jalan.id_sesi, 'rana').then((r) => [r.status_absensi, r.keterangan, r.koreksi.dari]), ['sakit', 'Demam', 'izin']);
+    assert.equal(await riwayat(), sebelumnya + harap);
+    // Koreksi langsung pada satu pelajaran tidak lagi mengikuti gerbang.
+    const tetap = (await sql("select a.id_sesi from absensi a join sesi_absensi s on s.id = a.id_sesi where a.id_siswa = 'rana' and a.dari_gerbang order by (a.id_sesi = $1), 1 limit 1", [jalan.id_sesi]))[0].id_sesi;
+    if (tetap !== jalan.id_sesi) await panggil('koreksiAbsensi', admin, { id_sesi: tetap, id_siswa: 'rana', status: 'izin', keterangan: 'Surat resmi' });
+    const ikut = tetap === jalan.id_sesi ? harap : harap - 1;
+    // Izin dibatalkan: sesi yang ditutup kembali Alpa otomatis, sesi berjalan dikosongkan, Alpa dari guru tetap.
+    const buka = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-g'), mode: 'manual' });
+    assert.equal((await cek(buka.id_sesi, 'rana')).status_absensi, 'sakit');
+    assert.equal((await panggil('simpanGerbang', admin, { ...izin, status: 'datang', jam_datang: '00:00', keterangan: '' })).sesi_dibatalkan, ikut + 1);
+    assert.equal((await cek(buka.id_sesi, 'rana')).status_absensi, undefined);
+    assert.deepEqual(await cek(jalan.id_sesi, 'rana').then((r) => [r.status_absensi, r.keterangan, r.dikunci, r.koreksi.dari]), ['alpa', '', true, 'sakit']);
+    if (tetap !== jalan.id_sesi) assert.equal((await cek(tetap, 'rana')).keterangan, 'Surat resmi');
+    assert.equal((await cek(baru.id_sesi, 'rana')).status_absensi, 'alpa');
+    // Izin lagi, guru mengisi sendiri sesi yang berjalan, lalu catatan gerbang dihapus.
+    assert.equal((await panggil('simpanGerbang', admin, izin)).sesi_diubah, ikut);
+    await panggil('simpanAbsensiManual', guru, { id_sesi: buka.id_sesi, id_siswa: 'rana', status: 'hadir' });
+    assert.equal((await panggil('simpanGerbang', admin, { ...izin, status: 'belum' })).sesi_dibatalkan, ikut);
+    assert.equal((await cek(buka.id_sesi, 'rana')).status_absensi, 'hadir');
+    assert.equal((await cek(jalan.id_sesi, 'rana')).status_absensi, 'alpa');
+    assert.equal((await panggil('simpanGerbang', admin, { ...izin, status: 'belum' })).sesi_dibatalkan, 0);
+    await panggil('tutupSesi', guru, { id_sesi: buka.id_sesi });
     // Ringkasan beranda sama dengan daftar gerbang hari ini.
     const daftar = (await panggil('rekapGerbang', kepsek)).rows; const banyak = (f) => daftar.filter(f).length;
     const { hari_sekolah, ...ringkas } = (await panggil('berandaData', kepsek)).gerbang;

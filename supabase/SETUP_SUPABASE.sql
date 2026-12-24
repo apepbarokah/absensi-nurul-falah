@@ -97,6 +97,8 @@ create table if not exists public.absensi (
   lampiran_tipe text,
   unique (id_sesi, id_siswa)
 );
+-- Izin yang berasal dari gerbang ikut berubah bila catatan gerbangnya diubah atau dihapus.
+alter table public.absensi add column if not exists dari_gerbang boolean not null default false;
 create table if not exists public.notifikasi (
   id uuid primary key default gen_random_uuid(),
   uid_penerima uuid not null references public.users(uid) on delete cascade,
@@ -996,7 +998,7 @@ begin
   values (v_sesi || '_' || v_siswa, v_sesi, v_siswa, v_status, akun.role, catatan, v_path, v_nama, v_tipe)
   on conflict (id_sesi, id_siswa) do update set status_absensi = excluded.status_absensi, dicatat_oleh = excluded.dicatat_oleh,
     keterangan = excluded.keterangan, jam_absen = case when koreksi then absensi.jam_absen else now() end, lampiran_path = excluded.lampiran_path,
-    lampiran_nama = excluded.lampiran_nama, lampiran_tipe = excluded.lampiran_tipe;
+    lampiran_nama = excluded.lampiran_nama, lampiran_tipe = excluded.lampiran_tipe, dari_gerbang = false;
   if koreksi then
     insert into private.koreksi_absensi(id_absensi, uid, nama, dari, ke, alasan)
     values (lama.id, akun.uid, akun.nama, lama.status_absensi, v_status, catatan);
@@ -1251,12 +1253,46 @@ language sql stable as $$ select (d::text || ' ' || jam)::timestamp at time zone
 -- Izin dan sakit harian berlaku untuk semua sesi pelajaran pada hari itu.
 create or replace function private.terapkan_izin(p_sesi text) returns void
 language sql security definer set search_path = public, private, pg_temp as $$
-  insert into public.absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, keterangan)
-  select s.id || '_' || h.id_siswa, s.id, h.id_siswa, h.status_absensi, 'admin', h.keterangan
+  insert into public.absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, keterangan, dari_gerbang)
+  select s.id || '_' || h.id_siswa, s.id, h.id_siswa, h.status_absensi, 'admin', h.keterangan, true
   from public.sesi_absensi s join public.absensi_harian h on h.tanggal = s.tanggal
     join public.siswa w on w.id = h.id_siswa and w.id_kelas = s.id_kelas and w.status_siswa = 'aktif'
   where s.id = p_sesi and s.status_sesi = 'aktif' and h.status_absensi in ('izin','sakit')
   on conflict (id_sesi, id_siswa) do nothing $$;
+
+-- Menyamakan absensi pelajaran yang berasal dari gerbang dengan catatan gerbang terbaru.
+-- Tanpa status, izinnya batal: sesi yang masih aktif dikosongkan, sesi yang ditutup kembali menjadi Alpa otomatis.
+create or replace function private.ubah_izin_gerbang(akun public.users, w public.siswa, hari date, v_status text, catatan text) returns integer
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare terbuka integer := 0; tertutup integer;
+begin
+  if v_status is null then
+    delete from public.absensi a using public.sesi_absensi x where x.id = a.id_sesi and x.tanggal = hari and x.status_sesi = 'aktif'
+      and a.id_siswa = w.id and a.dari_gerbang;
+    get diagnostics terbuka = row_count;
+  else
+    update public.absensi a set status_absensi = v_status, keterangan = catatan from public.sesi_absensi x
+      where x.id = a.id_sesi and x.tanggal = hari and x.status_sesi = 'aktif' and a.id_siswa = w.id and a.dari_gerbang;
+  end if;
+  with lama as (
+    select a.id, a.status_absensi from public.absensi a join public.sesi_absensi x on x.id = a.id_sesi
+    where x.tanggal = hari and x.status_sesi = 'ditutup' and a.id_siswa = w.id and a.dari_gerbang
+      and (a.status_absensi, a.keterangan) is distinct from (v_status, catatan)
+  ), ubah as (
+    update public.absensi a set status_absensi = coalesce(v_status, 'alpa'), keterangan = case when v_status is null then '' else catatan end,
+      dicatat_oleh = case when v_status is null then 'sistem' else 'admin' end, dari_gerbang = v_status is not null
+    from lama where lama.id = a.id
+  ), riwayat as (
+    insert into private.koreksi_absensi(id_absensi, uid, nama, dari, ke, alasan)
+    select id, akun.uid, akun.nama, status_absensi, coalesce(v_status, 'alpa'), coalesce(case when v_status is not null then catatan end, 'Izin gerbang dibatalkan') from lama
+  )
+  select count(*) into tertutup from lama;
+  if v_status is null and terbuka + tertutup > 0 then
+    perform private.beri_tahu(w.uid, 'Izin dibatalkan', 'Izin pada ' || terbuka + tertutup || ' pelajaran tanggal '
+      || to_char(hari, 'DD/MM/YYYY') || ' dibatalkan.');
+  end if;
+  return case when v_status is null then terbuka + tertutup else 0 end;
+end $$;
 
 -- Menolak bila gerbang sedang tutup.
 create or replace function private.periksa_gerbang(p_jenis text) returns public.pengaturan_gerbang
@@ -1377,7 +1413,7 @@ declare akun public.users := private.masuk('admin'); w public.siswa; h public.ab
   v_status text := data ->> 'status'; hari date := private.tanggal(data ->> 'tanggal', 'Tanggal');
   datang text := private.teks(data, 'jam_datang', 'Jam datang', false); pulang text := private.teks(data, 'jam_pulang', 'Jam pulang', false);
   catatan text := coalesce(private.teks(data, 'keterangan', 'Keterangan', false), '');
-  t_datang timestamptz; t_pulang timestamptz; telat integer := 0; s record; diubah integer := 0;
+  t_datang timestamptz; t_pulang timestamptz; telat integer := 0; s record; diubah integer := 0; dibatalkan integer;
 begin
   select * into w from public.siswa where id = private.kunci(data, 'id_siswa');
   if w.id is null then perform private.gagal('not-found', 'Siswa tidak ditemukan.'); end if;
@@ -1386,9 +1422,12 @@ begin
     perform private.gagal('invalid-argument', 'Pilih status kehadiran.');
   end if;
   perform pg_advisory_xact_lock(hashtext('sia_harian_' || w.id));
+  -- Baris sesi dikunci agar tidak bersamaan dengan penutupan sesi. Siswa bisa sudah pindah kelas.
+  perform 1 from public.sesi_absensi x where x.tanggal = hari and (x.id_kelas = w.id_kelas
+    or exists (select 1 from public.absensi a where a.id_sesi = x.id and a.id_siswa = w.id and a.dari_gerbang)) order by x.id for update;
   if v_status = 'belum' then
     delete from public.absensi_harian where tanggal = hari and id_siswa = w.id;
-    return '{"ok":true}';
+    return jsonb_build_object('ok', true, 'sesi_diubah', 0, 'sesi_dibatalkan', private.ubah_izin_gerbang(akun, w, hari, null, ''));
   end if;
   select * into p from public.pengaturan_gerbang;
   select * into h from public.absensi_harian where tanggal = hari and id_siswa = w.id;
@@ -1417,14 +1456,14 @@ begin
   values (hari::text || '_' || w.id, hari, w.id, w.id_kelas, v_status, t_datang, t_pulang, telat, 'admin', catatan)
   on conflict (tanggal, id_siswa) do update set status_absensi = excluded.status_absensi, jam_datang = excluded.jam_datang,
     jam_pulang = excluded.jam_pulang, menit_terlambat = excluded.menit_terlambat, dicatat_oleh = 'admin', keterangan = excluded.keterangan;
-  -- Baris sesi dikunci agar tidak bersamaan dengan penutupan sesi.
-  for s in select id from public.sesi_absensi where tanggal = hari and id_kelas = w.id_kelas order by id for update loop
+  dibatalkan := private.ubah_izin_gerbang(akun, w, hari, case when v_status in ('izin','sakit') then v_status end, catatan);
+  for s in select id from public.sesi_absensi where tanggal = hari and id_kelas = w.id_kelas order by id loop
     perform private.terapkan_izin(s.id);
   end loop;
   -- Alpa otomatis pada sesi yang sudah ditutup ikut menjadi izin atau sakit. Alpa dari guru tidak diubah.
   if v_status in ('izin','sakit') then
     with ubah as (
-      update public.absensi a set status_absensi = v_status, dicatat_oleh = 'admin', keterangan = catatan
+      update public.absensi a set status_absensi = v_status, dicatat_oleh = 'admin', keterangan = catatan, dari_gerbang = true
       from public.sesi_absensi x where x.id = a.id_sesi and x.tanggal = hari and x.status_sesi = 'ditutup'
         and a.id_siswa = w.id and a.status_absensi = 'alpa' and a.dicatat_oleh = 'sistem' returning a.id
     ), riwayat as (
@@ -1437,7 +1476,7 @@ begin
         || to_char(hari, 'DD/MM/YYYY') || ' menjadi ' || initcap(v_status) || '.');
     end if;
   end if;
-  return jsonb_build_object('ok', true, 'sesi_diubah', diubah);
+  return jsonb_build_object('ok', true, 'sesi_diubah', diubah, 'sesi_dibatalkan', dibatalkan);
 end $$;
 
 create or replace function public."tandaiAlpaGerbang"(data jsonb default '{}') returns jsonb
