@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app_theme.dart';
+import 'app_widgets.dart';
 import 'motion.dart';
 
 typedef HeroAction = ({String label, IconData? icon, VoidCallback onTap});
@@ -97,7 +98,7 @@ class HeroCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Text(
+          CountUp(
             title,
             style: const TextStyle(
               fontSize: 28,
@@ -147,7 +148,7 @@ class HeroCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Text(
+                            CountUp(
                               value,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
@@ -201,16 +202,7 @@ class MenuGrid extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: entry.color.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(entry.icon, size: 22, color: entry.color),
-                ),
-              ),
+              IconBadge(entry.icon, color: entry.color),
               const SizedBox(height: 10),
               Text(
                 entry.title,

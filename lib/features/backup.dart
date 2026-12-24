@@ -134,7 +134,7 @@ class _BackupCardState extends State<BackupCard> {
         _progress ?? 'Berisi data pribadi siswa. Kata sandi dan berkas lampiran tidak ikut.',
       ),
       trailing: _progress == null
-          ? const Icon(Icons.download)
+          ? const Icon(Icons.download_rounded)
           : const SizedBox.square(
               dimension: 24,
               child: CircularProgressIndicator(strokeWidth: 2),

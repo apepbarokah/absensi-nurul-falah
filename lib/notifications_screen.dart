@@ -85,7 +85,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final more = data['lanjut'] == true;
         if (items.isEmpty && _page == 0) {
           return const EmptyState(
-            icon: Icons.notifications_none,
+            icon: Icons.notifications_none_rounded,
             title: 'Belum ada notifikasi.',
           );
         }
@@ -142,13 +142,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         ? CircleAvatar(
                             backgroundColor: theme.colorScheme.primaryContainer,
                             child: Icon(
-                              Icons.notifications_active_outlined,
+                              Icons.notifications_active_rounded,
                               size: 19,
                               color: theme.colorScheme.primary,
                               semanticLabel: 'Belum dibaca',
                             ),
                           )
-                        : const Icon(Icons.notifications_none),
+                        : const Icon(Icons.notifications_none_rounded),
                     onTap:
                         item['dibaca'] != false ||
                             _markingAll ||

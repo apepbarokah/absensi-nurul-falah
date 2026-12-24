@@ -337,24 +337,24 @@ class _GateScreenState extends State<GateScreen> {
             children: [
               OutlinedButton.icon(
                 onPressed: _busy ? null : _pickDate,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                icon: const Icon(Icons.calendar_today_rounded, size: 16),
                 label: Text(_shortDate(_date)),
               ),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _export,
-                icon: const Icon(Icons.table_chart_outlined, size: 16),
+                icon: const Icon(Icons.table_chart_rounded, size: 16),
                 label: const Text('Ekspor Excel'),
               ),
               if (widget.admin)
                 OutlinedButton.icon(
                   onPressed: _busy ? null : () => _settings(settings),
-                  icon: const Icon(Icons.schedule, size: 16),
+                  icon: const Icon(Icons.schedule_rounded, size: 16),
                   label: const Text('Atur jam'),
                 ),
               if (widget.admin)
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _holidays,
-                  icon: const Icon(Icons.event_busy_outlined, size: 16),
+                  icon: const Icon(Icons.event_busy_rounded, size: 16),
                   label: const Text('Hari libur'),
                 ),
             ],
@@ -498,21 +498,21 @@ class _GateScreenState extends State<GateScreen> {
           const SizedBox(height: 12),
           if (shown.isEmpty)
             const EmptyState(
-              icon: Icons.groups_outlined,
+              icon: Icons.groups_rounded,
               title: 'Tidak ada siswa untuk pilihan ini.',
             ),
           for (final row in shown.take(_limit))
             Card(
               child: ListTile(
                 leading: parseStatus(row['status_absensi']) == null
-                    ? const Icon(Icons.person_outline)
+                    ? const Icon(Icons.person_outline_rounded)
                     : StatusChip(status: parseStatus(row['status_absensi'])!),
                 title: Text(valueOf(row, 'siswa')),
                 subtitle: Text(_detail(row)),
                 trailing: widget.admin
                     ? IconButton(
                         tooltip: 'Ubah catatan ${valueOf(row, 'siswa')}',
-                        icon: const Icon(Icons.edit_outlined),
+                        icon: const Icon(Icons.edit_rounded),
                         onPressed: _busy ? null : () => _edit(row),
                       )
                     : null,
@@ -682,7 +682,7 @@ class GateStudentCard extends StatelessWidget {
     final absent = status != null && today['jam_datang'] == null;
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.sensor_door_outlined),
+        leading: const Icon(Icons.sensor_door_rounded),
         title: Text(
           absent
               ? 'Hari ini tercatat ${status.label}'
@@ -752,7 +752,7 @@ class _TimeTile extends StatelessWidget {
           IconButton(
             onPressed: onChanged == null ? null : onClear,
             tooltip: 'Kosongkan $label',
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close_rounded),
           ),
       ],
     ),
@@ -956,12 +956,12 @@ class _GateDialogState extends State<_GateDialog> {
                     onPressed: _busy
                         ? null
                         : () => setState(() => _until = null),
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.close_rounded),
                   ),
                 IconButton(
                   tooltip: 'Pilih tanggal akhir',
                   onPressed: _busy ? null : _pickUntil,
-                  icon: const Icon(Icons.calendar_today_outlined),
+                  icon: const Icon(Icons.calendar_today_rounded),
                 ),
               ],
             ),

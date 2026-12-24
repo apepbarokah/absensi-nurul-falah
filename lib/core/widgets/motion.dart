@@ -166,3 +166,81 @@ class _ExitGuardState extends State<ExitGuard> {
     child: widget.child,
   );
 }
+
+Duration _motion(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : Duration(milliseconds: milliseconds);
+
+/// Isi yang baru muncul memudar masuk sambil naik sedikit, satu kali saja.
+/// Beri kunci baru untuk memutarnya lagi saat isinya berganti.
+class FadeSlideIn extends StatelessWidget {
+  const FadeSlideIn({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: _motion(context, 280),
+    curve: Curves.easeOutCubic,
+    child: child,
+    builder: (context, value, child) => Opacity(
+      opacity: value,
+      child: Transform.translate(
+        offset: Offset(0, 14 * (1 - value)),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// Angka menghitung naik saat pertama tampil. Teks selain angka, misalnya
+/// jam atau tanggal, ditampilkan apa adanya.
+class CountUp extends StatelessWidget {
+  const CountUp(this.text, {super.key, this.style, this.textAlign});
+  final String text;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+
+  static final _countable = RegExp(r'^\d+( / \d+|%| siswa)?$');
+  static final _digits = RegExp(r'\d+');
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_countable.hasMatch(text)) {
+      return Text(text, style: style, textAlign: textAlign);
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: _motion(context, 700),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) => Text(
+        text.replaceAllMapped(
+          _digits,
+          (match) => '${(int.parse(match[0]!) * value).round()}',
+        ),
+        style: style,
+        textAlign: textAlign,
+      ),
+    );
+  }
+}
+
+/// Tanda berhasil yang membesar, untuk hasil pindai.
+class SuccessMark extends StatelessWidget {
+  const SuccessMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: _motion(context, 600),
+    curve: Curves.elasticOut,
+    builder: (context, value, child) =>
+        Transform.scale(scale: value, child: child),
+    child: const CircleAvatar(
+      radius: 44,
+      backgroundColor: Color(0xFF17714A),
+      child: Icon(Icons.check_rounded, size: 52, color: Colors.white),
+    ),
+  );
+}

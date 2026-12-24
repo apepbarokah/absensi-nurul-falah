@@ -1,12 +1,14 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../auth_service.dart';
+import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
-import '../core/widgets/responsive_data.dart';
+import '../core/widgets/motion.dart';
+import '../core/widgets/segment_tabs.dart';
 import 'attendance_screen.dart';
+import 'charts.dart';
 import 'report_export.dart';
 import 'school_api.dart';
 
@@ -95,6 +97,117 @@ class _ReportScreenState extends State<ReportScreen> {
     _page = 0;
     _future = _load();
   });
+
+  /// Rentang tanggal yang sedang ditampilkan.
+  String get _range {
+    final from = longDate(DateTime.parse(_from));
+    return _from == _until
+        ? from
+        : '$from – ${longDate(DateTime.parse(_until))}';
+  }
+
+  int get _active =>
+      (_class.isEmpty ? 0 : 1) + (_subject.isEmpty ? 0 : 1) + _status.length;
+
+  Future<void> _filterSheet(RowData options) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, redraw) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Filter', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            for (final field in [
+              DropdownButtonFormField<String>(
+                initialValue: _period,
+                decoration: const InputDecoration(labelText: 'Periode'),
+                items: [
+                  for (final option in [
+                    'Hari ini',
+                    'Minggu ini',
+                    'Bulan ini',
+                    'Semester ini',
+                    'Tahun ajaran',
+                    'Kustom',
+                  ])
+                    DropdownMenuItem(value: option, child: Text(option)),
+                ],
+                onChanged: _pickPeriod,
+              ),
+              if (!widget.student)
+                _filter(
+                  'Kelas',
+                  _class,
+                  rows({'rows': options['kelas']}),
+                  (value) => _class = value,
+                ),
+              _filter(
+                'Mata pelajaran',
+                _subject,
+                rows({'rows': options['mapel']}),
+                (value) => _subject = value,
+              ),
+              if (!widget.student)
+                DropdownButtonFormField<int>(
+                  initialValue: _sort,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Urutkan siswa'),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('Nama A-Z')),
+                    DropdownMenuItem(value: 1, child: Text('Nama Z-A')),
+                    DropdownMenuItem(
+                      value: 2,
+                      child: Text('Kehadiran tertinggi'),
+                    ),
+                    DropdownMenuItem(
+                      value: 3,
+                      child: Text('Kehadiran terendah'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _sort = value ?? 0;
+                    _page = 0;
+                  }),
+                ),
+            ])
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: field),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final status in AttendanceStatus.values)
+                  FilterChip(
+                    label: Text(status.label),
+                    selected: _status.contains(status),
+                    onSelected: (checked) {
+                      checked ? _status.add(status) : _status.remove(status);
+                      _refresh();
+                      redraw(() {});
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Selesai'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Future<void> _pickPeriod(String? period) async {
     if (period == null) return;
     final current = DateTime.utc(_now.year, _now.month, _now.day);
@@ -214,28 +327,22 @@ class _ReportScreenState extends State<ReportScreen> {
     String current,
     List<RowData> options,
     ValueChanged<String> onChange,
-  ) => SizedBox(
-    width: 180,
-    child: DropdownButtonFormField<String>(
-      initialValue: current,
-      decoration: InputDecoration(labelText: label),
-      isExpanded: true,
-      items: [
-        const DropdownMenuItem(value: '', child: Text('Semua')),
-        for (final option in options)
-          DropdownMenuItem(
-            value: valueOf(option, 'id'),
-            child: Text(
-              valueOf(option, 'nama'),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      onChanged: (value) {
-        onChange(value ?? '');
-        _refresh();
-      },
-    ),
+  ) => DropdownButtonFormField<String>(
+    initialValue: current,
+    decoration: InputDecoration(labelText: label),
+    isExpanded: true,
+    items: [
+      const DropdownMenuItem(value: '', child: Text('Semua')),
+      for (final option in options)
+        DropdownMenuItem(
+          value: valueOf(option, 'id'),
+          child: Text(valueOf(option, 'nama'), overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: (value) {
+      onChange(value ?? '');
+      _refresh();
+    },
   );
   Future<void> _session(String id) async {
     await Navigator.push<void>(
@@ -255,6 +362,34 @@ class _ReportScreenState extends State<ReportScreen> {
     if (mounted) _refresh();
   }
 
+  Future<void> _periodSheet(String title, List<List<RowData>> sessions) =>
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        builder: (context) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            for (final session in sessions)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '${session.first['mapel']} · ${session.first['kelas']}',
+                ),
+                subtitle: Text(dateKey(toWib(session.first['tanggal']))),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.pop(context);
+                  _session(valueOf(session.first, 'id_sesi'));
+                },
+              ),
+          ],
+        ),
+      );
+
   List<Widget> _cards(List<RowData> data) => [
     for (final row in data)
       _ReportRow(
@@ -266,7 +401,7 @@ class _ReportScreenState extends State<ReportScreen> {
         leading: const CircleAvatar(
           radius: 16,
           backgroundColor: Color(0xFFEFF4FF),
-          child: Icon(Icons.event_outlined, size: 17, color: Color(0xFF34548F)),
+          child: Icon(Icons.event_rounded, size: 17, color: Color(0xFF34548F)),
         ),
         trailing: _ReportBadge(status: parseStatus(row['status_absensi'])),
         onTap: () => showDialog<void>(
@@ -369,7 +504,7 @@ class _ReportScreenState extends State<ReportScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
                     label: Text(
                       _from == _until
                           ? _from.split('-').reversed.join('/')
@@ -405,124 +540,50 @@ class _ReportScreenState extends State<ReportScreen> {
                 ),
               ],
             ),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-            title: const Text('Filter dan opsi'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              FilterBar(
-                filters: [
-                  SizedBox(
-                    width: 180,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _period,
-                      decoration: const InputDecoration(labelText: 'Periode'),
-                      items: [
-                        for (final option in [
-                          'Hari ini',
-                          'Minggu ini',
-                          'Bulan ini',
-                          'Semester ini',
-                          'Tahun ajaran',
-                          'Kustom',
-                        ])
-                          DropdownMenuItem(value: option, child: Text(option)),
-                      ],
-                      onChanged: _pickPeriod,
-                    ),
+              OutlinedButton.icon(
+                onPressed: () => _filterSheet(options),
+                icon: const Icon(Icons.tune_rounded),
+                label: Text(_active == 0 ? 'Filter' : 'Filter ($_active)'),
+              ),
+              if (!widget.student && records.isNotEmpty) ...[
+                OutlinedButton.icon(
+                  onPressed: _exporting
+                      ? null
+                      : () => _export(records, 'pdf', options),
+                  icon: const Icon(
+                    Icons.picture_as_pdf_rounded,
+                    color: Color(0xFFB3261E),
                   ),
-                  if (!widget.student)
-                    _filter(
-                      'Kelas',
-                      _class,
-                      rows({'rows': options['kelas']}),
-                      (value) => _class = value,
-                    ),
-                  _filter(
-                    'Mata pelajaran',
-                    _subject,
-                    rows({'rows': options['mapel']}),
-                    (value) => _subject = value,
-                  ),
-                  if (!widget.student)
-                    SizedBox(
-                      width: 180,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _sort,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Urutkan siswa',
+                  label: const Text('Ekspor PDF'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _exporting
+                      ? null
+                      : () => _export(
+                          records,
+                          'excel',
+                          options,
+                          details: !compact,
                         ),
-                        items: const [
-                          DropdownMenuItem(value: 0, child: Text('Nama A-Z')),
-                          DropdownMenuItem(value: 1, child: Text('Nama Z-A')),
-                          DropdownMenuItem(
-                            value: 2,
-                            child: Text('Kehadiran tertinggi'),
-                          ),
-                          DropdownMenuItem(
-                            value: 3,
-                            child: Text('Kehadiran terendah'),
-                          ),
-                        ],
-                        onChanged: (value) => setState(() {
-                          _sort = value ?? 0;
-                          _page = 0;
-                        }),
-                      ),
-                    ),
-                  if (!widget.student && records.isNotEmpty) ...[
-                    FilledButton.icon(
-                      onPressed: _exporting
-                          ? null
-                          : () => _export(records, 'pdf', options),
-                      icon: const Icon(Icons.picture_as_pdf_outlined),
-                      label: const Text('Ekspor PDF'),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _exporting
-                          ? null
-                          : () => _export(
-                              records,
-                              'excel',
-                              options,
-                              details: !compact,
-                            ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF177846),
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: const Icon(Icons.table_chart_outlined),
-                      label: const Text('Ekspor Excel'),
-                    ),
-                  ],
-                ],
-                appliedFilters: [Chip(label: Text('$_from – $_until'))],
-              ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final status in AttendanceStatus.values)
-                    FilterChip(
-                      label: Text(status.label),
-                      selected: _status.contains(status),
-                      onSelected: (checked) {
-                        if (checked) {
-                          _status.add(status);
-                        } else {
-                          _status.remove(status);
-                        }
-                        _refresh();
-                      },
-                    ),
-                ],
-              ),
+                  icon: const Icon(
+                    Icons.table_chart_rounded,
+                    color: Color(0xFF177846),
+                  ),
+                  label: const Text('Ekspor Excel'),
+                ),
+              ],
+              Chip(label: Text(_range)),
             ],
           ),
           const SizedBox(height: 10),
           if (records.isEmpty)
             EmptyState(
-              icon: Icons.inbox_outlined,
+              icon: Icons.inbox_rounded,
               title: widget.student
                   ? 'Belum ada riwayat kehadiran.'
                   : 'Belum ada catatan kehadiran.',
@@ -539,23 +600,13 @@ class _ReportScreenState extends State<ReportScreen> {
                   'Data periode ini besar, jadi hanya ringkasan per siswa yang ditampilkan. Pilih satu kelas untuk melihat sesi dan statistik.',
                 )
               else
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final (index, label) in [
-                      'Per siswa',
-                      'Per sesi',
-                      'Statistik',
-                    ].indexed)
-                      ChoiceChip(
-                        label: Text(label),
-                        selected: tab == index,
-                        onSelected: (_) => setState(() {
-                          _tab = index;
-                          _page = 0;
-                        }),
-                      ),
-                  ],
+                SegmentTabs(
+                  labels: const ['Per siswa', 'Per sesi', 'Statistik'],
+                  selected: tab,
+                  onChanged: (index) => setState(() {
+                    _tab = index;
+                    _page = 0;
+                  }),
                 ),
               const SizedBox(height: 12),
               if (tab == 0) ...[
@@ -640,24 +691,14 @@ class _ReportScreenState extends State<ReportScreen> {
               if (tab == 1 && _grouping != 'Per sesi')
                 for (final entry in periods.entries.skip(_page * 20).take(20))
                   Card(
-                    child: ExpansionTile(
+                    child: ListTile(
+                      leading: const IconBadge(Icons.event_rounded),
                       title: Text(entry.key),
                       subtitle: Text(
                         '${entry.value.length} sesi · H/T/I/S/A ${_counts(entry.value.expand((session) => session).toList())}',
                       ),
-                      children: [
-                        for (final session in entry.value)
-                          ListTile(
-                            title: Text(
-                              '${session.first['mapel']} · ${session.first['kelas']}',
-                            ),
-                            subtitle: Text(
-                              dateKey(toWib(session.first['tanggal'])),
-                            ),
-                            onTap: () =>
-                                _session(valueOf(session.first, 'id_sesi')),
-                          ),
-                      ],
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _periodSheet(entry.key, entry.value),
                     ),
                   ),
               if (tab == 1 && _grouping == 'Per sesi')
@@ -665,12 +706,12 @@ class _ReportScreenState extends State<ReportScreen> {
                   Card(
                     child: ListTile(
                       title: Text(
-                        '${dateKey(toWib(list.first['tanggal']))} · ${list.first['mapel']}',
+                        '${longDate(toWib(list.first['tanggal']))} · ${list.first['mapel']}',
                       ),
                       subtitle: Text(
                         '${list.first['kelas']} · ${list.first['guru']} · H/T/I/S/A ${_counts(list)}',
                       ),
-                      trailing: const Icon(Icons.chevron_right),
+                      trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _session(valueOf(list.first, 'id_sesi')),
                     ),
                   ),
@@ -782,190 +823,52 @@ class _ReportTotals extends StatelessWidget {
   final List<RowData> records;
 
   @override
-  Widget build(BuildContext context) {
-    final counts = <String, int>{};
-    for (final status in AttendanceStatus.values) {
-      final count = countOf(records, {status});
-      if (count > 0) counts[status.name] = count;
-    }
-    final statuses = AttendanceStatus.values
-        .where(
-          (status) =>
-              status != AttendanceStatus.terlambat ||
-              counts.containsKey(status.name),
-        )
-        .toList();
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final columns = statuses.length == 5 && bounds.maxWidth < 390
-            ? 3
-            : statuses.length;
-        final tileWidth = (bounds.maxWidth - (columns - 1) * 6) / columns;
-        return Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final status in statuses)
-              SizedBox(
-                width: tileWidth,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF3F7FF),
-                    border: Border.all(color: const Color(0xFFEAF0FB)),
-                    borderRadius: BorderRadius.circular(11),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final columns = bounds.maxWidth < 430 ? 3 : 5;
+      final width = (bounds.maxWidth - (columns - 1) * 8) / columns;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final status in AttendanceStatus.values)
+            SizedBox(
+              width: width,
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 4,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
+                  child: MergeSemantics(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${counts[status.name] ?? 0}',
+                        IconBadge(status.icon, color: status.color, size: 32),
+                        const SizedBox(height: 6),
+                        CountUp(
+                          '${countOf(records, {status})}',
                           style: const TextStyle(
-                            fontSize: 19,
+                            fontSize: 18,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Row(
-                          children: [
-                            Icon(Icons.circle, size: 6, color: status.color),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                status.label,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF536784),
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          status.label,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Brand.muted,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class AttendanceCharts extends StatelessWidget {
-  const AttendanceCharts({super.key, required this.records});
-  final List<RowData> records;
-  @override
-  Widget build(BuildContext context) {
-    final perDate = grouped(records, 'tanggal').entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    final perClass = grouped(records, 'kelas');
-    final color = Theme.of(context).colorScheme.primary;
-    if (records.isEmpty) {
-      return const EmptyState(
-        icon: Icons.bar_chart,
-        title: 'Belum ada data statistik.',
+            ),
+        ],
       );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Tren kehadiran',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                const Text('Persentase berdasarkan hari dengan catatan'),
-                const SizedBox(height: 18),
-                SizedBox(
-                  height: 172,
-                  child: LayoutBuilder(
-                    builder: (context, size) {
-                      final width = ((size.maxWidth - 4) / perDate.length * .62)
-                          .clamp(1.0, 32.0);
-                      return BarChart(
-                        BarChartData(
-                          minY: 0,
-                          maxY: 100,
-                          alignment: BarChartAlignment.spaceAround,
-                          gridData: const FlGridData(show: false),
-                          borderData: FlBorderData(show: false),
-                          titlesData: const FlTitlesData(show: false),
-                          barGroups: [
-                            for (final (index, entry) in perDate.indexed)
-                              BarChartGroupData(
-                                x: index,
-                                barRods: [
-                                  BarChartRodData(
-                                    toY: presence(entry.value) * 100,
-                                    width: width,
-                                    color: index == perDate.length - 1
-                                        ? color
-                                        : color.withValues(alpha: .22),
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(6),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      dateKey(toWib(num.parse(perDate.first.key))),
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                    if (perDate.length > 1)
-                      Text(
-                        dateKey(toWib(num.parse(perDate.last.key))),
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        const SectionHeader('Perbandingan antar kelas'),
-        for (final entry in perClass.entries)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(entry.key),
-                PersentaseBar(fraction: presence(entry.value)),
-              ],
-            ),
-          ),
-        const SizedBox(height: 20),
-        const SectionHeader('Distribusi status'),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final status in AttendanceStatus.values)
-              Chip(
-                avatar: Icon(status.icon, color: status.color),
-                label: Text('${status.label} ${countOf(records, {status})}'),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
+    },
+  );
 }

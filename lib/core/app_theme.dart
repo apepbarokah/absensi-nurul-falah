@@ -42,6 +42,12 @@ ThemeData buildAppTheme() {
   final theme = ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: Brand.page,
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        for (final platform in TargetPlatform.values)
+          platform: const FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Brand.blue,
       foregroundColor: Colors.white,

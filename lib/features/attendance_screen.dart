@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../auth_service.dart';
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/motion.dart';
 import '../core/widgets/responsive_data.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
@@ -145,7 +146,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
                                 });
                               }
                             },
-                      icon: const Icon(Icons.calendar_today_outlined),
+                      icon: const Icon(Icons.calendar_today_rounded),
                       label: Text(dateKey(_date).split('-').reversed.join('/')),
                     ),
                     if (today.isEmpty)
@@ -251,7 +252,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
                                   dateKey(_date) != dateKey(toWib())
                               ? null
                               : _open,
-                          icon: const Icon(Icons.qr_code_2),
+                          icon: const Icon(Icons.qr_code_2_rounded),
                           label: Text(_busy ? 'Memproses…' : 'Buat QR absensi'),
                         ),
                       ),
@@ -262,7 +263,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
                                 dateKey(_date) != dateKey(toWib())
                             ? null
                             : () => _open(manual: true),
-                        icon: const Icon(Icons.fact_check_outlined),
+                        icon: const Icon(Icons.fact_check_rounded),
                         label: const Text('Absen manual'),
                       ),
                     ],
@@ -642,7 +643,7 @@ class _SessionScreenState extends State<SessionScreen> {
             ),
           if (roster.isEmpty)
             const EmptyState(
-              icon: Icons.groups_outlined,
+              icon: Icons.groups_rounded,
               title: 'Kelas belum memiliki siswa.',
             ),
           for (final row in roster)
@@ -668,14 +669,14 @@ class _SessionScreenState extends State<SessionScreen> {
                   ].join('\n'),
                 ),
                 leading: parseStatus(row['status_absensi']) == null
-                    ? const Icon(Icons.person_outline)
+                    ? const Icon(Icons.person_outline_rounded)
                     : StatusChip(status: parseStatus(row['status_absensi'])!),
                 trailing: correctable || (editable && row['dikunci'] != true)
                     ? IconButton(
                         tooltip: correctable
                             ? 'Koreksi absensi'
                             : 'Catat absensi manual',
-                        icon: const Icon(Icons.edit_outlined),
+                        icon: const Icon(Icons.edit_rounded),
                         onPressed: () async {
                           if (await _editAttendance(
                                 context,
@@ -888,7 +889,7 @@ class _AttendanceDialogState extends State<_AttendanceDialog> {
         if (_excused)
           TextButton.icon(
             onPressed: _busy ? null : _pick,
-            icon: const Icon(Icons.attach_file),
+            icon: const Icon(Icons.attach_file_rounded),
             label: Text(_attachment?.name ?? 'Pilih lampiran (opsional)'),
           ),
         if (_attachment != null)
@@ -1050,7 +1051,7 @@ class _StudentScannerState extends State<StudentScanner> {
           : apiError(error);
       final details = error is SchoolError ? error.details : null;
       return EmptyState(
-        icon: Icons.error_outline,
+        icon: Icons.error_outline_rounded,
         title: message,
         detail: details is Map && details['stamp'] != null
             ? [
@@ -1084,7 +1085,8 @@ class _StudentScannerState extends State<StudentScanner> {
     }
     if (_result case final RowData result) {
       return EmptyState(
-        icon: Icons.check_circle_outline,
+        icon: Icons.check_circle_outline_rounded,
+        leading: const SuccessMark(),
         title: switch (result['gerbang']) {
           'datang' =>
             'Absen datang berhasil: ${parseStatus(result['status'])?.label ?? ''}',
@@ -1160,7 +1162,7 @@ class _StudentScannerState extends State<StudentScanner> {
                 IconButton(
                   onPressed: () => setState(() => _showCamera = false),
                   tooltip: 'Kembali',
-                  icon: const Icon(Icons.arrow_back),
+                  icon: const Icon(Icons.arrow_back_rounded),
                 ),
                 const Expanded(
                   child: Text('Arahkan kamera ke QR guru atau gerbang.'),
@@ -1169,7 +1171,7 @@ class _StudentScannerState extends State<StudentScanner> {
                   IconButton(
                     onPressed: () => _camera.toggleTorch(),
                     tooltip: 'Senter',
-                    icon: const Icon(Icons.flashlight_on),
+                    icon: const Icon(Icons.flashlight_on_rounded),
                   ),
               ],
             ),
@@ -1185,7 +1187,7 @@ class _StudentScannerState extends State<StudentScanner> {
                     if (code != null) unawaited(_scan(code));
                   },
                   errorBuilder: (context, error) => EmptyState(
-                    icon: Icons.no_photography_outlined,
+                    icon: Icons.no_photography_rounded,
                     title: 'Kamera belum dapat digunakan.',
                     detail: 'Izinkan kamera di pengaturan perangkat atau browser. Di web, buka aplikasi melalui HTTPS atau localhost.',
                     action: FilledButton(
@@ -1231,7 +1233,7 @@ class _StudentScannerState extends State<StudentScanner> {
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Icon(
-                        Icons.qr_code_scanner,
+                        Icons.qr_code_scanner_rounded,
                         size: 38,
                         color: Theme.of(context).colorScheme.primary,
                       ),
@@ -1246,7 +1248,7 @@ class _StudentScannerState extends State<StudentScanner> {
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: () => setState(() => _showCamera = true),
-                  icon: const Icon(Icons.camera_alt_outlined),
+                  icon: const Icon(Icons.camera_alt_rounded),
                   label: const Text('Buka kamera'),
                 ),
               ],

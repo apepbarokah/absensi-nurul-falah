@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/motion.dart';
 
 typedef RowData = Map<String, dynamic>;
 
@@ -351,7 +352,7 @@ class FeatureData extends StatelessWidget {
       if (snapshot.hasError) {
         return ErrorState(message: apiError(snapshot.error!), onRetry: onRetry);
       }
-      return builder(snapshot.data ?? {});
+      return FadeSlideIn(child: builder(snapshot.data ?? {}));
     },
   );
 }

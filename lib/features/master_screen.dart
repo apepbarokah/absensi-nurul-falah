@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/motion.dart';
 import '../core/widgets/responsive_data.dart';
 import 'account_batch_screen.dart';
 import 'school_api.dart';
@@ -256,6 +257,7 @@ class _MasterScreenState extends State<MasterScreen> {
   String _class = '';
   String _state = 'aktif';
   bool _grid = false;
+  int? _gridDay;
   bool _changing = false;
   int? _column;
   bool _ascending = true;
@@ -513,6 +515,72 @@ class _MasterScreenState extends State<MasterScreen> {
     );
   }
 
+  /// Kisi mingguan: satu baris pilihan hari, lalu jadwal hari terpilih.
+  List<Widget> _week(List<RowData> data) {
+    int count(int day) =>
+        data.where((row) => valueOf(row, 'hari') == '$day').length;
+    final day =
+        _gridDay ??
+        [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          0,
+        ].firstWhere((day) => count(day) > 0, orElse: () => 1);
+    final lessons = data.where((row) => valueOf(row, 'hari') == '$day').toList()
+      ..sort(
+        (a, b) => valueOf(a, 'jam_mulai').compareTo(valueOf(b, 'jam_mulai')),
+      );
+    return [
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final other in [1, 2, 3, 4, 5, 6, 0])
+            ChoiceChip(
+              label: Text('${weekdays[other]} ${count(other)}'),
+              selected: day == other,
+              onSelected: (_) => setState(() => _gridDay = other),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      FadeSlideIn(
+        key: ValueKey(day),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (lessons.isEmpty) const Text('Tidak ada jadwal pada hari ini.'),
+            for (final row in lessons)
+              Card(
+                child: ListTile(
+                  leading: const IconBadge(Icons.schedule_rounded),
+                  title: Text(
+                    '${row['jam_mulai']}–${row['jam_selesai']} · ${_value(row, 'id_mapel')}',
+                  ),
+                  subtitle: Text(
+                    [
+                      _value(row, 'id_kelas'),
+                      _value(row, 'id_guru'),
+                      if (valueOf(row, 'tanggal_jadwal').isNotEmpty)
+                        valueOf(
+                          row,
+                          'tanggal_jadwal',
+                        ).split('-').reversed.join('/'),
+                    ].join(' · '),
+                  ),
+                  trailing: _actions(row),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   Widget _actions(RowData row) => PopupMenuButton<String>(
     enabled: !_changing,
     tooltip: 'Tindakan',
@@ -587,7 +655,7 @@ class _MasterScreenState extends State<MasterScreen> {
                   decoration: InputDecoration(
                     labelText: 'Cari data',
                     suffixIcon: IconButton(
-                      icon: const Icon(Icons.search),
+                      icon: const Icon(Icons.search_rounded),
                       tooltip: 'Cari',
                       onPressed: () {
                         _query = _search.text;
@@ -643,25 +711,25 @@ class _MasterScreenState extends State<MasterScreen> {
                 ),
               FilledButton.icon(
                 onPressed: _changing ? null : _form,
-                icon: const Icon(Icons.add),
+                icon: const Icon(Icons.add_rounded),
                 label: const Text('Tambah'),
               ),
               if (kind == 'users')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _createAccounts,
-                  icon: const Icon(Icons.group_add_outlined),
+                  icon: const Icon(Icons.group_add_rounded),
                   label: const Text('Buat akun massal'),
                 ),
               if (const {'siswa', 'guru', 'jadwal'}.contains(kind))
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _import,
-                  icon: const Icon(Icons.upload_file),
+                  icon: const Icon(Icons.upload_file_rounded),
                   label: const Text('Impor Excel'),
                 ),
               if (kind == 'siswa')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _promote,
-                  icon: const Icon(Icons.school_outlined),
+                  icon: const Icon(Icons.school_rounded),
                   label: const Text('Naik kelas'),
                 ),
               if (kind == 'siswa' || kind == 'guru')
@@ -672,13 +740,13 @@ class _MasterScreenState extends State<MasterScreen> {
               if (kind == 'jadwal')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _downloadSchedules,
-                  icon: const Icon(Icons.download),
+                  icon: const Icon(Icons.download_rounded),
                   label: const Text('Unduh Excel'),
                 ),
               if (kind == 'jadwal')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _clearSchedules,
-                  icon: const Icon(Icons.delete_sweep_outlined),
+                  icon: const Icon(Icons.delete_sweep_rounded),
                   label: Text(
                     _class.isEmpty ? 'Kosongkan jadwal' : 'Kosongkan kelas ini',
                   ),
@@ -693,39 +761,11 @@ class _MasterScreenState extends State<MasterScreen> {
           const SizedBox(height: 16),
           if (data.isEmpty)
             const EmptyState(
-              icon: Icons.search_off,
+              icon: Icons.search_off_rounded,
               title: 'Tidak ada data.',
               detail: 'Ubah pencarian atau tambah data.',
             ),
-          if (_grid && kind == 'jadwal' && data.isNotEmpty)
-            for (var day = 0; day <= 6; day++)
-              Card(
-                child: ExpansionTile(
-                  title: Text(weekdays[day]),
-                  children: [
-                    for (final row in data.where(
-                      (row) => valueOf(row, 'hari') == '$day',
-                    ))
-                      ListTile(
-                        title: Text(
-                          '${row['jam_mulai']}–${row['jam_selesai']} · ${_value(row, 'id_mapel')}',
-                        ),
-                        subtitle: Text(
-                          [
-                            _value(row, 'id_kelas'),
-                            _value(row, 'id_guru'),
-                            if (valueOf(row, 'tanggal_jadwal').isNotEmpty)
-                              valueOf(
-                                row,
-                                'tanggal_jadwal',
-                              ).split('-').reversed.join('/'),
-                          ].join(' · '),
-                        ),
-                        trailing: _actions(row),
-                      ),
-                  ],
-                ),
-              ),
+          if (_grid && kind == 'jadwal' && data.isNotEmpty) ..._week(data),
           if (data.isNotEmpty || _pages.isNotEmpty || result['next'] is String)
             AppDataTable(
               sortColumnIndex: _column,
@@ -908,7 +948,7 @@ class _EditFormState extends State<_EditForm> {
                           });
                         }
                       },
-                icon: const Icon(Icons.calendar_today_outlined),
+                icon: const Icon(Icons.calendar_today_rounded),
                 label: Text(
                   date.isEmpty
                       ? 'Pilih tanggal'
@@ -919,7 +959,7 @@ class _EditFormState extends State<_EditForm> {
             if (date.isNotEmpty)
               IconButton(
                 tooltip: 'Ulangi mingguan',
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
                 onPressed: _busy
                     ? null
                     : () => setState(() {
@@ -963,7 +1003,7 @@ class _EditFormState extends State<_EditForm> {
                     _values[key] = time;
                     field.didChange(time);
                   },
-            icon: const Icon(Icons.schedule),
+            icon: const Icon(Icons.schedule_rounded),
             label: Text(
               field.value?.isNotEmpty == true
                   ? '${field.value} WIB'

@@ -15,40 +15,79 @@ import 'features/report_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
 
-typedef Destination = ({String path, String label, IconData icon});
+typedef Destination = ({
+  String path,
+  String label,
+  IconData icon,
+  IconData active,
+});
 
 List<Destination> destinationsFor(AppRole role) => [
-  (path: 'beranda', label: 'Beranda', icon: Icons.home_outlined),
+  (
+    path: 'beranda',
+    label: 'Beranda',
+    icon: Icons.home_outlined,
+    active: Icons.home_rounded,
+  ),
   switch (role) {
     AppRole.admin => (
       path: 'data-master',
       label: 'Data Master',
       icon: Icons.folder_outlined,
+      active: Icons.folder_rounded,
     ),
     AppRole.guru => (
       path: 'buat-qr',
       label: 'Absensi QR',
-      icon: Icons.qr_code_2,
+      icon: Icons.qr_code_2_outlined,
+      active: Icons.qr_code_2_rounded,
     ),
     AppRole.siswa => (
       path: 'scan-qr',
       label: 'Pindai QR',
-      icon: Icons.qr_code_scanner,
+      icon: Icons.qr_code_scanner_outlined,
+      active: Icons.qr_code_scanner_rounded,
     ),
     AppRole.kepalaSekolah => (
       path: 'rekap',
       label: 'Rekap',
-      icon: Icons.bar_chart,
+      icon: Icons.bar_chart_outlined,
+      active: Icons.bar_chart_rounded,
     ),
   },
   if (role == AppRole.admin || role == AppRole.kepalaSekolah)
-    (path: 'gerbang', label: 'Gerbang', icon: Icons.sensor_door_outlined),
+    (
+      path: 'gerbang',
+      label: 'Gerbang',
+      icon: Icons.sensor_door_outlined,
+      active: Icons.sensor_door_rounded,
+    ),
   if (role == AppRole.admin || role == AppRole.guru)
-    (path: 'rekap', label: 'Rekap', icon: Icons.bar_chart),
+    (
+      path: 'rekap',
+      label: 'Rekap',
+      icon: Icons.bar_chart_outlined,
+      active: Icons.bar_chart_rounded,
+    ),
   if (role == AppRole.siswa)
-    (path: 'riwayat', label: 'Riwayat', icon: Icons.history),
-  (path: 'notifikasi', label: 'Notifikasi', icon: Icons.notifications_outlined),
-  (path: 'profil', label: 'Profil', icon: Icons.person_outline),
+    (
+      path: 'riwayat',
+      label: 'Riwayat',
+      icon: Icons.history_outlined,
+      active: Icons.history_rounded,
+    ),
+  (
+    path: 'notifikasi',
+    label: 'Notifikasi',
+    icon: Icons.notifications_outlined,
+    active: Icons.notifications_rounded,
+  ),
+  (
+    path: 'profil',
+    label: 'Profil',
+    icon: Icons.person_outline,
+    active: Icons.person_rounded,
+  ),
 ];
 
 const masterDestinations = {
@@ -145,7 +184,7 @@ class _AppShellState extends State<AppShell> {
             Card(
               child: ListTile(
                 title: Text(entry.value),
-                trailing: const Icon(Icons.chevron_right),
+                trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _open('data-master/${entry.key}'),
               ),
             ),
@@ -172,6 +211,11 @@ class _AppShellState extends State<AppShell> {
     };
 
     final desktop = kIsWeb && MediaQuery.sizeOf(context).width >= 800;
+    // Setiap berpindah menu, isinya memudar masuk.
+    final content = FadeSlideIn(
+      key: ValueKey('${widget.section}/${widget.detail}'),
+      child: page,
+    );
     final home = widget.section == 'beranda';
     // Selain beranda, isi berada di lembaran membulat di bawah kepala biru.
     Widget sheet(Widget child) => home
@@ -231,7 +275,7 @@ class _AppShellState extends State<AppShell> {
                   icon: Badge(
                     isLabelVisible: count > 0,
                     label: Text(count >= 100 ? '99+' : '$count'),
-                    child: const Icon(Icons.notifications_outlined),
+                    child: const Icon(Icons.notifications_rounded),
                   ),
                 );
               },
@@ -285,6 +329,7 @@ class _AppShellState extends State<AppShell> {
                           for (final entry in tabs)
                             NavigationDestination(
                               icon: Icon(entry.icon),
+                              selectedIcon: Icon(entry.active),
                               label: entry.label,
                             ),
                         ],
@@ -302,12 +347,12 @@ class _AppShellState extends State<AppShell> {
                     child: SizedBox(
                       width: double.infinity,
                       height: double.infinity,
-                      child: page,
+                      child: content,
                     ),
                   ),
                 ),
               )
-            : sheet(page),
+            : sheet(content),
       ),
     );
   }

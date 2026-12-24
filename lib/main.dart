@@ -108,7 +108,7 @@ class _MyAppState extends State<MyApp> {
                 body: error == null
                     ? const SkeletonList()
                     : EmptyState(
-                        icon: Icons.error_outline,
+                        icon: Icons.error_outline_rounded,
                         title: authMessage(
                           error,
                           fallback: 'Data akun gagal dimuat. Periksa koneksi lalu coba lagi.',

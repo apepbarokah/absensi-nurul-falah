@@ -8,12 +8,14 @@ import '../auth_service.dart';
 import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
 import '../core/widgets/hero_card.dart';
+import '../core/widgets/motion.dart';
+import '../core/widgets/segment_tabs.dart';
 import 'attendance_screen.dart';
+import 'charts.dart';
 import 'gate_screen.dart';
 import 'holiday_screen.dart';
 import 'late_attendance_screen.dart';
 import 'monitor_screen.dart';
-import 'report_screen.dart';
 import 'school_api.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -38,6 +40,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _class = '';
   int _limit = 30;
   bool _semester = false;
+  int _panel = 0;
   bool get _teacher => widget.account.role == AppRole.guru;
   bool get _student => widget.account.role == AppRole.siswa;
   bool get _principal => widget.account.role == AppRole.kepalaSekolah;
@@ -233,7 +236,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Pindai QR',
-                icon: Icons.qr_code_scanner,
+                icon: Icons.qr_code_scanner_rounded,
                 onTap: () => widget.open('scan-qr'),
               ),
             )
@@ -267,7 +270,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Buat QR',
-                icon: Icons.qr_code_2,
+                icon: Icons.qr_code_2_rounded,
                 onTap: () => widget.open('buat-qr'),
               ),
             )
@@ -289,7 +292,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Lihat rekap',
-                icon: Icons.bar_chart,
+                icon: Icons.bar_chart_rounded,
                 onTap: () => widget.open('rekap'),
               ),
             )
@@ -309,14 +312,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'QR gerbang',
-                icon: Icons.qr_code_2,
+                icon: Icons.qr_code_2_rounded,
                 onTap: () => widget.open('gerbang'),
               ),
             );
       final menu = <MenuEntry>[
         if (_teacher && missed > 0)
           (
-            icon: Icons.assignment_late_outlined,
+            icon: Icons.assignment_late_rounded,
             title: 'Absensi terlewat',
             detail: '$missed pelajaran belum diabsen. Isi susulan.',
             color: const Color(0xFFB3401F),
@@ -325,7 +328,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (_teacher &&
             valueOf(widget.account.data, 'wali_kelas_id_kelas').isNotEmpty)
           (
-            icon: Icons.sensor_door_outlined,
+            icon: Icons.sensor_door_rounded,
             title: 'Gerbang kelas wali',
             detail: 'Jam datang dan pulang siswa Anda',
             color: const Color(0xFF17714A),
@@ -338,14 +341,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         if (!_teacher && !_student) ...[
           (
-            icon: Icons.fact_check_outlined,
+            icon: Icons.fact_check_rounded,
             title: 'Pantau pelajaran',
             detail: 'Cek kelas yang belum diabsen',
             color: Brand.blue,
             onTap: _monitor,
           ),
           (
-            icon: Icons.sensor_door_outlined,
+            icon: Icons.sensor_door_rounded,
             title: 'Absensi gerbang',
             detail:
                 gateSummary(data['gerbang']) ?? 'Lihat datang dan pulang siswa',
@@ -355,14 +358,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
         if (!_teacher && !_student && !_principal) ...[
           (
-            icon: Icons.people_outline,
+            icon: Icons.people_outline_rounded,
             title: 'Kelola data siswa',
             detail: 'Cari, ubah, atau impor data siswa',
             color: const Color(0xFF6B3FB0),
             onTap: () => widget.open('data-master/siswa'),
           ),
           (
-            icon: Icons.bar_chart,
+            icon: Icons.bar_chart_rounded,
             title: 'Lihat rekap absensi',
             detail: 'Periksa catatan kehadiran kelas',
             color: const Color(0xFF9A5B00),
@@ -420,7 +423,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ] else
                   ...shortcuts,
-                if (_principal && today.isNotEmpty) _summary(today),
                 if (_student) ...[
                   const SizedBox(height: 12),
                   GateStudentCard(
@@ -428,9 +430,76 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     onScan: () => widget.open('scan-qr'),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Jadwal hari ini', style: _sectionStyle),
+                ],
+                const SizedBox(height: 18),
+                if (_student && active.isNotEmpty) ...[
+                  const SectionHeader('Absen sekarang'),
+                  for (final row in active)
+                    Card(
+                      child: ListTile(
+                        title: Text(valueOf(row, 'mapel')),
+                        subtitle: Text(
+                          '${row['guru']} · Berakhir ${clockWib(row['jam_ditutup'])}',
+                        ),
+                        trailing: TextButton(
+                          onPressed: () => widget.open('scan-qr'),
+                          child: const Text('Pindai QR'),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                ],
+                if (_student || _teacher) ...[
+                  const Text('Jadwal pelajaran', style: _sectionStyle),
+                  const SizedBox(height: 10),
+                  if (_student) ...[
+                    SegmentTabs(
+                      labels: const ['Hari ini', 'Mingguan'],
+                      selected: _day == null ? 0 : 1,
+                      onChanged: (index) => setState(
+                        () =>
+                            _day = index == 0 ? null : _now.weekday.clamp(1, 6),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_day != null) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var day = 1; day <= 6; day++)
+                          ChoiceChip(
+                            label: Text(weekdays[day]),
+                            selected: _day == day,
+                            onSelected: (_) => setState(() => _day = day),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  FadeSlideIn(
+                    key: ValueKey('jadwal $_day'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _schedule(rows(data), sessions),
+                    ),
+                  ),
+                  if (_teacher &&
+                      valueOf(
+                        widget.account.data,
+                        'wali_kelas_id_kelas',
+                      ).isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => widget.open('rekap'),
+                        child: const Text('Rekap kelas wali'),
+                      ),
+                    ),
+                ],
+                if (_student) ...[
                   const SizedBox(height: 8),
-                  ..._schedule(rows(data), sessions, dayOverride: _now),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -466,6 +535,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () => widget.open('riwayat'),
                       ),
                     ),
+                  if (records.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    StatusDonut(records: records, title: 'Kehadiran bulan ini'),
+                  ],
                 ],
                 if (_teacher && latestSession.isNotEmpty) ...[
                   const SizedBox(height: 8),
@@ -497,248 +570,105 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                 ],
-                const SizedBox(height: 18),
-                if (_student && active.isNotEmpty) ...[
-                  const SectionHeader('Absen sekarang'),
-                  for (final row in active)
-                    Card(
-                      child: ListTile(
-                        title: Text(valueOf(row, 'mapel')),
-                        subtitle: Text(
-                          '${row['guru']} · Berakhir ${clockWib(row['jam_ditutup'])}',
-                        ),
-                        trailing: TextButton(
-                          onPressed: () => widget.open('scan-qr'),
-                          child: const Text('Pindai QR'),
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                ],
-                ExpansionTile(
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    _student || _teacher
-                        ? 'Jadwal dan kehadiran'
-                        : 'Detail kehadiran',
-                    style: _sectionStyle,
+                if (!_student && !_teacher) ...[
+                  SegmentTabs(
+                    labels: ['Hari ini', 'Grafik', if (_principal) 'Siswa'],
+                    selected: _panel,
+                    onChanged: (index) => setState(() => _panel = index),
                   ),
-                  children: [
-                    if (_student || _teacher) ...[
-                      SectionHeader(
-                        _day == null ? 'Jadwal hari ini' : 'Jadwal mingguan',
-                      ),
-                      if (_student)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () => setState(
-                              () => _day = _day == null
-                                  ? (_now.weekday.clamp(1, 6))
-                                  : null,
+                  const SizedBox(height: 14),
+                  FadeSlideIn(
+                    key: ValueKey('panel $_panel'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: switch (_panel) {
+                        0 => _todayPanel(data, today, active),
+                        1 => [
+                          if (_principal) ...[
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('30 hari'),
+                                  selected: !_semester,
+                                  onSelected: (_) {
+                                    _semester = false;
+                                    _refresh();
+                                  },
+                                ),
+                                ChoiceChip(
+                                  label: const Text('Semester'),
+                                  selected: _semester,
+                                  onSelected: (_) {
+                                    _semester = true;
+                                    _refresh();
+                                  },
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              _day == null
-                                  ? 'Lihat jadwal mingguan'
-                                  : 'Kembali ke jadwal hari ini',
-                            ),
-                          ),
-                        ),
-                      if (_day != null)
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (var day = 1; day <= 6; day++)
-                              ChoiceChip(
-                                label: Text(weekdays[day]),
-                                selected: _day == day,
-                                onSelected: (_) => setState(() => _day = day),
-                              ),
+                            const SizedBox(height: 10),
                           ],
-                        ),
-                      ..._schedule(rows(data), sessions),
-                      const SizedBox(height: 20),
-                      if (_student) ...[
-                        const SectionHeader('Kehadiran bulan ini'),
-                        if (records.isEmpty)
-                          const Text('Belum ada catatan kehadiran.')
-                        else ...[
-                          PersentaseBar(fraction: presence(records)),
-                          _summary(records),
+                          AttendanceCharts(records: records),
                         ],
-                      ],
-                      if (_teacher &&
-                          valueOf(
-                            widget.account.data,
-                            'wali_kelas_id_kelas',
-                          ).isNotEmpty)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () => widget.open('rekap'),
-                            child: const Text('Rekap kelas wali'),
-                          ),
-                        ),
-                    ] else ...[
-                      _grid([
-                        if (!_principal) ...[
-                          _stat(
-                            'Total guru',
-                            '${(data['totals'] as List)[1]}',
-                            Icons.people_outline,
-                          ),
-                          for (final state in AttendanceStatus.values)
-                            _stat(
-                              state.label,
-                              '${countOf(today, {state})}',
-                              state.icon,
-                              accent: state.color,
-                            ),
-                          _stat(
-                            'Total kelas',
-                            '${(data['totals'] as List)[2]}',
-                            Icons.meeting_room_outlined,
-                          ),
-                        ],
-                        _stat(
-                          'Sesi aktif',
-                          '${(data['totals'] as List)[3]}',
-                          Icons.qr_code,
-                        ),
-                        _stat(
-                          'Kehadiran hari ini',
-                          _percent(
-                            (data['totals'] as List)[5] as num,
-                            (data['totals'] as List)[4] as num,
-                          ),
-                          Icons.bar_chart,
-                        ),
-                        if (_principal) ...[
-                          _stat(
-                            'Kehadiran bulan ini',
-                            _percent(
-                              (data['totals'] as List)[8] as num,
-                              (data['totals'] as List)[7] as num,
-                            ),
-                            Icons.calendar_month,
-                          ),
-                          _stat(
-                            'Alpa hari ini',
-                            '${(data['totals'] as List)[6]}',
-                            Icons.warning_amber,
-                          ),
-                        ],
-                      ]),
-                      const SizedBox(height: 20),
-                      if (!_principal) ...[
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            TextButton(
-                              onPressed: () =>
-                                  widget.open('data-master/jadwal'),
-                              child: const Text('Susun jadwal'),
-                            ),
-                          ],
-                        ),
-                        const SectionHeader('Sesi berjalan'),
-                        if (active.isEmpty)
-                          const Text('Belum ada sesi berjalan.'),
-                        for (final session in active)
-                          Card(
-                            child: ListTile(
-                              title: Text(
-                                '${session['kelas']} · ${session['mapel']}',
+                        _ => [
+                          if (students.isEmpty && _class.isEmpty)
+                            const EmptyState(
+                              icon: Icons.groups_rounded,
+                              title: 'Belum ada catatan siswa.',
+                            )
+                          else ...[
+                            const SectionHeader('Kelompok tingkat kehadiran'),
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: _class,
+                              decoration: const InputDecoration(
+                                labelText: 'Kelas',
                               ),
-                              subtitle: Text(valueOf(session, 'guru')),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => Scaffold(
-                                    appBar: AppBar(
-                                      title: const Text('Detail sesi'),
-                                    ),
-                                    body: SessionScreen(
-                                      api: widget.api,
-                                      id: valueOf(session, 'id'),
-                                      role: widget.account.role,
-                                      uid: widget.account.uid,
-                                    ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Semua kelas'),
+                                ),
+                                for (final name in grouped(
+                                  records,
+                                  'kelas',
+                                ).keys)
+                                  DropdownMenuItem(
+                                    value: name,
+                                    child: Text(name),
                                   ),
+                              ],
+                              onChanged: (value) => setState(() {
+                                _class = value ?? '';
+                                _limit = 30;
+                              }),
+                            ),
+                            for (final entry in students.take(_limit))
+                              Card(
+                                child: ListTile(
+                                  title: Text(valueOf(entry.first, 'siswa')),
+                                  subtitle: Text(
+                                    '${entry.first['kelas']} · ${group(presence(entry))}',
+                                  ),
+                                  trailing: Text(
+                                    '${(presence(entry) * 100).round()}%',
+                                  ),
+                                  onTap: () => _studentDetail(entry),
                                 ),
                               ),
-                            ),
-                          ),
-                        const SizedBox(height: 20),
-                      ],
-                      if (_principal)
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            ChoiceChip(
-                              label: const Text('30 hari'),
-                              selected: !_semester,
-                              onSelected: (_) {
-                                _semester = false;
-                                _refresh();
-                              },
-                            ),
-                            ChoiceChip(
-                              label: const Text('Semester'),
-                              selected: _semester,
-                              onSelected: (_) {
-                                _semester = true;
-                                _refresh();
-                              },
-                            ),
-                          ],
-                        ),
-                      AttendanceCharts(records: records),
-                      if (_principal && records.isNotEmpty) ...[
-                        const SizedBox(height: 20),
-                        const SectionHeader('Kelompok tingkat kehadiran'),
-                        DropdownButtonFormField<String>(
-                          initialValue: _class,
-                          decoration: const InputDecoration(labelText: 'Kelas'),
-                          items: [
-                            const DropdownMenuItem(
-                              value: '',
-                              child: Text('Semua kelas'),
-                            ),
-                            for (final name in grouped(records, 'kelas').keys)
-                              DropdownMenuItem(value: name, child: Text(name)),
-                          ],
-                          onChanged: (value) => setState(() {
-                            _class = value ?? '';
-                            _limit = 30;
-                          }),
-                        ),
-                        for (final entry in students.take(_limit))
-                          Card(
-                            child: ListTile(
-                              title: Text(valueOf(entry.first, 'siswa')),
-                              subtitle: Text(
-                                '${entry.first['kelas']} · ${group(presence(entry))}',
+                            if (students.length > _limit)
+                              TextButton(
+                                onPressed: () => setState(() => _limit += 30),
+                                child: Text(
+                                  'Tampilkan ${students.length - _limit} siswa lagi',
+                                ),
                               ),
-                              trailing: Text(
-                                '${(presence(entry) * 100).round()}%',
-                              ),
-                              onTap: () => _studentDetail(entry),
-                            ),
-                          ),
-                        if (students.length > _limit)
-                          TextButton(
-                            onPressed: () => setState(() => _limit += 30),
-                            child: Text(
-                              'Tampilkan ${students.length - _limit} siswa lagi',
-                            ),
-                          ),
-                      ],
-                    ],
-                  ],
-                ),
+                          ],
+                        ],
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -746,6 +676,96 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
     },
   );
+  List<Widget> _todayPanel(
+    RowData data,
+    List<RowData> today,
+    Iterable<RowData> active,
+  ) => [
+    _grid([
+      if (!_principal) ...[
+        _stat(
+          'Total guru',
+          '${(data['totals'] as List)[1]}',
+          Icons.people_outline_rounded,
+        ),
+        for (final state in AttendanceStatus.values)
+          _stat(
+            state.label,
+            '${countOf(today, {state})}',
+            state.icon,
+            accent: state.color,
+          ),
+        _stat(
+          'Total kelas',
+          '${(data['totals'] as List)[2]}',
+          Icons.meeting_room_rounded,
+        ),
+      ],
+      _stat(
+        'Sesi aktif',
+        '${(data['totals'] as List)[3]}',
+        Icons.qr_code_rounded,
+      ),
+      _stat(
+        'Kehadiran hari ini',
+        _percent(
+          (data['totals'] as List)[5] as num,
+          (data['totals'] as List)[4] as num,
+        ),
+        Icons.bar_chart_rounded,
+      ),
+      if (_principal) ...[
+        _stat(
+          'Kehadiran bulan ini',
+          _percent(
+            (data['totals'] as List)[8] as num,
+            (data['totals'] as List)[7] as num,
+          ),
+          Icons.calendar_month_rounded,
+        ),
+        _stat(
+          'Alpa hari ini',
+          '${(data['totals'] as List)[6]}',
+          Icons.warning_amber_rounded,
+        ),
+      ],
+    ]),
+    if (_principal && today.isNotEmpty) _summary(today),
+    if (!_principal) ...[
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          onPressed: () => widget.open('data-master/jadwal'),
+          child: const Text('Susun jadwal'),
+        ),
+      ),
+      const SectionHeader('Sesi berjalan'),
+      if (active.isEmpty) const Text('Belum ada sesi berjalan.'),
+      for (final session in active)
+        Card(
+          child: ListTile(
+            title: Text('${session['kelas']} · ${session['mapel']}'),
+            subtitle: Text(valueOf(session, 'guru')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: const Text('Detail sesi')),
+                  body: SessionScreen(
+                    api: widget.api,
+                    id: valueOf(session, 'id'),
+                    role: widget.account.role,
+                    uid: widget.account.uid,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  ];
+
   List<RowData> _recent(List<RowData> data) => [...data]
     ..sort((a, b) => (b['jam_absen'] as num).compareTo(a['jam_absen'] as num));
   List<RowData> _last(List<RowData> data) {
@@ -961,7 +981,7 @@ class _Header extends StatelessWidget {
             },
             decoration: const InputDecoration(
               hintText: 'Cari nama atau NISN siswa',
-              prefixIcon: Icon(Icons.search),
+              prefixIcon: Icon(Icons.search_rounded),
               border: _searchBorder,
               enabledBorder: _searchBorder,
             ),

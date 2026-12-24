@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../app_theme.dart';
+import 'motion.dart';
+
 enum AttendanceStatus {
-  hadir('Hadir', Color(0xFF2E7D32), Icons.check_circle),
-  terlambat('Terlambat', Color(0xFFF9A825), Icons.schedule),
-  izin('Izin', Color(0xFF4FC3F7), Icons.assignment_late),
-  sakit('Sakit', Color(0xFF7E57C2), Icons.healing),
-  alpa('Alpa', Color(0xFFD32F2F), Icons.cancel);
+  hadir('Hadir', Color(0xFF2E7D32), Icons.check_circle_rounded),
+  terlambat('Terlambat', Color(0xFFF9A825), Icons.schedule_rounded),
+  izin('Izin', Color(0xFF4FC3F7), Icons.assignment_late_rounded),
+  sakit('Sakit', Color(0xFF7E57C2), Icons.healing_rounded),
+  alpa('Alpa', Color(0xFFD32F2F), Icons.cancel_rounded);
 
   const AttendanceStatus(this.label, this.color, this.icon);
   final String label;
@@ -48,43 +51,59 @@ class StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ink = accent ?? theme.colorScheme.primary;
-    final textInk = ink.computeLuminance() <= .18
-        ? ink
-        : Color.alphaBlend(const Color(0x73000000), ink);
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: ink.withValues(alpha: .09),
-                borderRadius: BorderRadius.circular(7),
+        padding: const EdgeInsets.all(14),
+        child: MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  IconBadge(icon, color: ink),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: CountUp(value, style: theme.textTheme.headlineSmall),
+                  ),
+                ],
               ),
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(icon, color: ink, size: 20),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12, color: Brand.muted),
               ),
-            ),
-            const SizedBox(height: 9),
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            Text(
-              value,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                color: accent == null ? null : textInk,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Ikon dalam kotak berwarna muda, sama ukurannya di seluruh aplikasi.
+class IconBadge extends StatelessWidget {
+  const IconBadge(
+    this.icon, {
+    super.key,
+    this.color = Brand.blue,
+    this.size = 40,
+  });
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .12),
+      borderRadius: BorderRadius.circular(size * .32),
+    ),
+    child: Icon(icon, size: size * .55, color: color),
+  );
 }
 
 class SectionHeader extends StatelessWidget {
@@ -105,7 +124,9 @@ class EmptyState extends StatelessWidget {
     required this.title,
     this.detail,
     this.action,
+    this.leading,
   });
+  final Widget? leading;
   final IconData icon;
   final String title;
   final String? detail;
@@ -118,7 +139,7 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 44, color: Theme.of(context).colorScheme.primary),
+          leading ?? FadeSlideIn(child: IconBadge(icon, size: 72)),
           const SizedBox(height: 16),
           Text(
             title,
@@ -143,23 +164,74 @@ class ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => EmptyState(
-    icon: Icons.error_outline,
+    icon: Icons.error_outline_rounded,
     title: message,
     action: FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
   );
 }
 
-class SkeletonList extends StatelessWidget {
+class SkeletonList extends StatefulWidget {
   const SkeletonList({super.key});
+  @override
+  State<SkeletonList> createState() => _SkeletonListState();
+}
+
+class _SkeletonListState extends State<SkeletonList>
+    with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulse.stop();
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  static Widget _bar(double width) => Container(
+    width: width,
+    height: 12,
+    decoration: BoxDecoration(
+      color: Brand.line,
+      borderRadius: BorderRadius.circular(6),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Sedang memuat',
-    child: ListView.separated(
-      padding: const EdgeInsets.all(24),
-      itemCount: 3,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) => const Card(child: SizedBox(height: 72)),
+    child: FadeTransition(
+      opacity: Tween(begin: 1.0, end: .45).animate(_pulse),
+      child: ListView.builder(
+        padding: const EdgeInsets.all(24),
+        itemCount: 4,
+        itemBuilder: (context, index) => Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                const IconBadge(Icons.circle_rounded, color: Brand.line),
+                const SizedBox(width: 14),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [_bar(160), const SizedBox(height: 8), _bar(100)],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -219,15 +291,30 @@ class PersentaseBar extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: LinearProgressIndicator(
-            value: value,
-            minHeight: 8,
-            semanticsLabel: 'Persentase kehadiran',
-            borderRadius: BorderRadius.circular(4),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: value),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 700),
+            curve: Curves.easeOutCubic,
+            builder: (context, shown, _) => LinearProgressIndicator(
+              value: shown,
+              minHeight: 10,
+              backgroundColor: Brand.page,
+              semanticsLabel: 'Persentase kehadiran',
+              borderRadius: BorderRadius.circular(5),
+            ),
           ),
         ),
         const SizedBox(width: 12),
-        Text('${(value * 100).round()}%'),
+        SizedBox(
+          width: 40,
+          child: Text(
+            '${(value * 100).round()}%',
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
       ],
     );
   }

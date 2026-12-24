@@ -17,7 +17,7 @@ class HolidayNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: ListTile(
-      leading: const Icon(Icons.event_busy_outlined),
+      leading: const Icon(Icons.event_busy_rounded),
       title: Text('$label: $name'),
     ),
   );
@@ -121,14 +121,14 @@ class _HolidayScreenState extends State<HolidayScreen> {
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
                 onPressed: _busy ? null : _add,
-                icon: const Icon(Icons.add, size: 18),
+                icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('Tambah libur'),
               ),
             ),
             const SizedBox(height: 12),
             if (list.isEmpty)
               const EmptyState(
-                icon: Icons.event_busy_outlined,
+                icon: Icons.event_busy_rounded,
                 title: 'Belum ada hari libur.',
               ),
             for (final row in list)
@@ -140,7 +140,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
                   ),
                   trailing: IconButton(
                     tooltip: 'Hapus ${valueOf(row, 'nama')}',
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const Icon(Icons.delete_outline_rounded),
                     onPressed: _busy ? null : () => _delete(row),
                   ),
                 ),
@@ -223,7 +223,7 @@ class _HolidayDialogState extends State<_HolidayDialog> {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: _pick,
-          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+          icon: const Icon(Icons.calendar_today_rounded, size: 16),
           label: Text(holidayRange(_from, _until)),
         ),
       ],

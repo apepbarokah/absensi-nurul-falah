@@ -155,6 +155,54 @@ class _PromotionScreenState extends State<PromotionScreen> {
     }
   }
 
+  /// Daftar siswa satu kelas untuk menandai yang tinggal kelas.
+  Future<void> _pickStaying(RowData room) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, redraw) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .8,
+        builder: (context, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          children: [
+            Text(
+              'Siswa ${valueOf(room, 'nama_kelas')}',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Text('Hapus centang siswa yang tinggal kelas.'),
+            const SizedBox(height: 8),
+            for (final student in _students[valueOf(room, 'id')]!)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(valueOf(student, 'nama_siswa')),
+                subtitle: Text(valueOf(student, 'nisn')),
+                value: !_staying.contains(valueOf(student, 'id')),
+                onChanged: (value) {
+                  final key = valueOf(student, 'id');
+                  setState(
+                    () => value == true
+                        ? _staying.remove(key)
+                        : _staying.add(key),
+                  );
+                  redraw(() {});
+                },
+              ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Selesai'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _room(RowData room) {
     final id = valueOf(room, 'id');
     final students = _students[id]!;
@@ -202,35 +250,18 @@ class _PromotionScreenState extends State<PromotionScreen> {
                       }
                     }),
             ),
-            if (target != null)
-              ExpansionTile(
-                key: PageStorageKey('siswa-$id'),
-                tilePadding: EdgeInsets.zero,
-                title: Text(
+            if (target != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _pickStaying(room),
+                icon: const Icon(Icons.people_outline_rounded),
+                label: Text(
                   staying == 0
-                      ? 'Semua siswa ikut'
-                      : '$staying siswa tetap di kelas ini',
+                      ? 'Semua siswa ikut. Ubah'
+                      : '$staying siswa tinggal kelas. Ubah',
                 ),
-                subtitle: const Text('Hapus centang siswa yang tinggal kelas'),
-                children: [
-                  for (final student in students)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(valueOf(student, 'nama_siswa')),
-                      subtitle: Text(valueOf(student, 'nisn')),
-                      value: !_staying.contains(valueOf(student, 'id')),
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(() {
-                              final key = valueOf(student, 'id');
-                              value == true
-                                  ? _staying.remove(key)
-                                  : _staying.add(key);
-                            }),
-                    ),
-                ],
               ),
+            ],
           ],
         ),
       ),
@@ -251,7 +282,7 @@ class _PromotionScreenState extends State<PromotionScreen> {
           ];
           if (filled.isEmpty) {
             return const EmptyState(
-              icon: Icons.school_outlined,
+              icon: Icons.school_rounded,
               title: 'Belum ada siswa aktif.',
               detail: 'Tambah siswa di Data Master.',
             );
