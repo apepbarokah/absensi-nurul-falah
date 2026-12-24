@@ -4,6 +4,7 @@ import 'package:absensi_nurul_falah/features/attendance_screen.dart';
 import 'package:absensi_nurul_falah/features/gate_screen.dart';
 import 'package:absensi_nurul_falah/features/report_export.dart';
 import 'package:absensi_nurul_falah/features/school_api.dart';
+import 'package:excel/excel.dart' hide Border;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,6 +56,10 @@ class _FakeApi implements SchoolApi {
             'kelas': 'X IPA',
           },
         ],
+      },
+      'simpanGerbang' => {
+        'ok': true,
+        'sesi_diubah': data['status'] == 'izin' ? 2 : 0,
       },
       _ => {'ok': true},
     };
@@ -152,6 +157,44 @@ void main() {
     expect(find.text('Terlambat 10 menit'), findsOneWidget);
   });
 
+  testWidgets('Izin susulan memberi tahu jumlah pelajaran yang berubah', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    await _show(tester, GateScreen(api: api, admin: true), 800);
+    await tester.tap(find.byTooltip('Ubah catatan Bagas Pratama'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Datang').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Izin').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Alpa otomatis'), findsOneWidget);
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Alpa pada 2 pelajaran'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('Ringkasan gerbang untuk beranda', () {
+    expect(gateSummary(null), isNull);
+    expect(
+      gateSummary({
+        'hari_sekolah': true,
+        'siswa': 30,
+        'datang': 25,
+        'terlambat': 3,
+        'izin': 2,
+        'alpa': 0,
+        'belum': 3,
+      }),
+      '25 dari 30 siswa datang · 3 terlambat · 2 izin/sakit · 3 belum tercatat',
+    );
+    expect(
+      gateSummary({'hari_sekolah': false, 'siswa': 30, 'belum': 30}),
+      'Hari ini bukan hari sekolah',
+    );
+  });
+
   test('Excel gerbang dapat dibuat', () async {
     final data = rows(await _FakeApi().call('rekapGerbang'));
     final bytes = createGateExcel(
@@ -159,6 +202,19 @@ void main() {
       from: '2026-12-21',
       until: '2026-12-21',
     );
-    expect(bytes, isNotEmpty);
+    final book = Excel.decodeBytes(bytes);
+    expect(book.tables.keys, ['Ringkasan', 'Absensi gerbang']);
+    expect(book['Ringkasan'].rows[2].map((cell) => '${cell?.value}').toList(), [
+      'X IPA',
+      'Alya Putri',
+      '9900000001',
+      '0',
+      '1',
+      '0',
+      '0',
+      '0',
+      '10',
+      '1',
+    ]);
   });
 }

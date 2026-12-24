@@ -1086,9 +1086,14 @@ end $$;
 
 create or replace function public."berandaData"(data jsonb default '{}') returns jsonb
 language plpgsql stable security definer set search_path = public, private, pg_temp as $$
-declare hari date := private.hari_ini(); h record; b record;
+declare hari date := private.hari_ini(); h record; b record; v_gerbang jsonb;
 begin
   perform private.masuk('admin','kepala_sekolah');
+  select jsonb_build_object('siswa', count(*), 'datang', count(d.jam_datang), 'terlambat', count(*) filter (where d.status_absensi = 'terlambat'),
+      'izin', count(*) filter (where d.status_absensi in ('izin','sakit')), 'alpa', count(*) filter (where d.status_absensi = 'alpa'),
+      'belum', count(*) filter (where d.id is null), 'pulang', count(d.jam_pulang),
+      'hari_sekolah', (select extract(dow from hari)::smallint = any(p.hari_aktif) from public.pengaturan_gerbang p)) into v_gerbang
+    from public.siswa w left join public.absensi_harian d on d.id_siswa = w.id and d.tanggal = hari where w.status_siswa = 'aktif';
   select count(*) as semua, count(*) filter (where a.status_absensi in ('hadir','terlambat')) as hadir,
     count(*) filter (where a.status_absensi = 'alpa') as alpa into h
     from public.sesi_absensi s join public.absensi a on a.id_sesi = s.id where s.tanggal = hari;
@@ -1098,6 +1103,7 @@ begin
       (select count(*) from public.siswa where status_siswa = 'aktif'), (select count(*) from public.guru), (select count(*) from public.kelas),
       (select count(*) from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now()),
       h.semua, h.hadir, h.alpa, b.semua, b.hadir),
+    'gerbang', v_gerbang,
     'sessions', coalesce((select jsonb_agg(private.sesi_json(id) order by jam_dibuka) from (select id, jam_dibuka
       from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now() order by jam_dibuka limit 30) x), '[]'));
 end $$;
@@ -1274,14 +1280,19 @@ begin
 end $$;
 
 -- Satu tanggal menampilkan semua siswa. Rentang tanggal hanya memuat siswa yang tercatat.
+-- Guru hanya melihat kelas walinya.
 create or replace function public."rekapGerbang"(data jsonb default '{}') returns jsonb
 language plpgsql stable security definer set search_path = public, private, pg_temp as $$
-declare akun public.users := private.masuk('admin','kepala_sekolah'); kelas_id text := private.kunci(data, 'kelas', false);
+declare akun public.users := private.masuk('admin','kepala_sekolah','guru'); kelas_id text := private.kunci(data, 'kelas', false);
   dari date := private.tanggal(coalesce(data ->> 'dari', private.hari_ini()::text), 'Tanggal awal');
   sampai date := private.tanggal(coalesce(data ->> 'sampai', dari::text), 'Tanggal akhir');
 begin
   if sampai < dari or sampai - dari > 31 then
     perform private.gagal('invalid-argument', 'Pilih rentang paling lama 31 hari.');
+  end if;
+  if akun.role = 'guru' then
+    kelas_id := (private.guru_saya(akun.uid)).wali_kelas_id_kelas;
+    if kelas_id is null then perform private.gagal('permission-denied', 'Rekap gerbang hanya untuk wali kelas.'); end if;
   end if;
   return jsonb_build_object('pengaturan', (select to_jsonb(p) - 'id' from public.pengaturan_gerbang p),
     'hari_ini', private.hari_ini(), 'rows', coalesce((
@@ -1301,7 +1312,7 @@ declare akun public.users := private.masuk('admin'); w public.siswa; h public.ab
   v_status text := data ->> 'status'; hari date := private.tanggal(data ->> 'tanggal', 'Tanggal');
   datang text := private.teks(data, 'jam_datang', 'Jam datang', false); pulang text := private.teks(data, 'jam_pulang', 'Jam pulang', false);
   catatan text := coalesce(private.teks(data, 'keterangan', 'Keterangan', false), '');
-  t_datang timestamptz; t_pulang timestamptz; telat integer := 0; s record;
+  t_datang timestamptz; t_pulang timestamptz; telat integer := 0; s record; diubah integer := 0;
 begin
   select * into w from public.siswa where id = private.kunci(data, 'id_siswa');
   if w.id is null then perform private.gagal('not-found', 'Siswa tidak ditemukan.'); end if;
@@ -1341,10 +1352,27 @@ begin
   values (hari::text || '_' || w.id, hari, w.id, w.id_kelas, v_status, t_datang, t_pulang, telat, 'admin', catatan)
   on conflict (tanggal, id_siswa) do update set status_absensi = excluded.status_absensi, jam_datang = excluded.jam_datang,
     jam_pulang = excluded.jam_pulang, menit_terlambat = excluded.menit_terlambat, dicatat_oleh = 'admin', keterangan = excluded.keterangan;
-  for s in select id from public.sesi_absensi where tanggal = hari and id_kelas = w.id_kelas and status_sesi = 'aktif' loop
+  -- Baris sesi dikunci agar tidak bersamaan dengan penutupan sesi.
+  for s in select id from public.sesi_absensi where tanggal = hari and id_kelas = w.id_kelas order by id for update loop
     perform private.terapkan_izin(s.id);
   end loop;
-  return '{"ok":true}';
+  -- Alpa otomatis pada sesi yang sudah ditutup ikut menjadi izin atau sakit. Alpa dari guru tidak diubah.
+  if v_status in ('izin','sakit') then
+    with ubah as (
+      update public.absensi a set status_absensi = v_status, dicatat_oleh = 'admin', keterangan = catatan
+      from public.sesi_absensi x where x.id = a.id_sesi and x.tanggal = hari and x.status_sesi = 'ditutup'
+        and a.id_siswa = w.id and a.status_absensi = 'alpa' and a.dicatat_oleh = 'sistem' returning a.id
+    ), riwayat as (
+      insert into private.koreksi_absensi(id_absensi, uid, nama, dari, ke, alasan)
+      select id, akun.uid, akun.nama, 'alpa', v_status, catatan from ubah
+    )
+    select count(*) into diubah from ubah;
+    if diubah > 0 then
+      perform private.beri_tahu(w.uid, 'Absensi diperbarui', 'Alpa pada ' || diubah || ' pelajaran tanggal '
+        || to_char(hari, 'DD/MM/YYYY') || ' menjadi ' || initcap(v_status) || '.');
+    end if;
+  end if;
+  return jsonb_build_object('ok', true, 'sesi_diubah', diubah);
 end $$;
 
 create or replace function public."tandaiAlpaGerbang"(data jsonb default '{}') returns jsonb

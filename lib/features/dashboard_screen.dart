@@ -31,6 +31,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int? _day;
   Timer? _timer;
   String _class = '';
+  int _limit = 30;
   bool _semester = false;
   bool get _teacher => widget.account.role == AppRole.guru;
   bool get _student => widget.account.role == AppRole.siswa;
@@ -174,6 +175,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
       );
       final latestSession = recent.isEmpty ? <RowData>[] : _last(records);
       final totals = data['totals'] as List?;
+      final students = _principal
+          ? grouped(
+              (data['students'] as List<RowData>)
+                  .where((row) => _class.isEmpty || row['kelas'] == _class)
+                  .toList(),
+              'id_siswa',
+            ).values.toList()
+          : <List<RowData>>[];
       final num present = _teacher
           ? latestSession.where((row) {
               final status = parseStatus(row['status_absensi']);
@@ -301,6 +310,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 'Buat QR absensi',
                 'Buka atau lanjutkan sesi',
               ),
+            if (_teacher &&
+                valueOf(widget.account.data, 'wali_kelas_id_kelas').isNotEmpty)
+              _quick(
+                'gerbang',
+                Icons.sensor_door_outlined,
+                'Gerbang kelas wali',
+                'Jam datang dan pulang siswa Anda',
+                onTap: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => Scaffold(
+                      appBar: AppBar(title: const Text('Gerbang kelas wali')),
+                      body: GateScreen(api: widget.api, admin: false),
+                    ),
+                  ),
+                ),
+              ),
+            if (_principal)
+              _quick(
+                'gerbang',
+                Icons.sensor_door_outlined,
+                'Absensi gerbang',
+                gateSummary(data['gerbang']) ?? 'Lihat datang dan pulang siswa',
+              ),
             if (_principal)
               _quick(
                 'rekap',
@@ -346,7 +379,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'gerbang',
                   Icons.sensor_door_outlined,
                   'Absensi gerbang',
-                  'Tampilkan QR datang dan pulang',
+                  gateSummary(data['gerbang']) ??
+                      'Tampilkan QR datang dan pulang',
                 ),
                 _quick(
                   'data-master/siswa',
@@ -572,16 +606,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       for (final name in grouped(records, 'kelas').keys)
                         DropdownMenuItem(value: name, child: Text(name)),
                     ],
-                    onChanged: (value) => setState(() => _class = value ?? ''),
+                    onChanged: (value) => setState(() {
+                      _class = value ?? '';
+                      _limit = 30;
+                    }),
                   ),
-                  for (final entry in grouped(
-                    (data['students'] as List<RowData>)
-                        .where(
-                          (row) => _class.isEmpty || row['kelas'] == _class,
-                        )
-                        .toList(),
-                    'id_siswa',
-                  ).values.take(30))
+                  for (final entry in students.take(_limit))
                     Card(
                       child: ListTile(
                         title: Text(valueOf(entry.first, 'siswa')),
@@ -590,6 +620,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         trailing: Text('${(presence(entry) * 100).round()}%'),
                         onTap: () => _studentDetail(entry),
+                      ),
+                    ),
+                  if (students.length > _limit)
+                    TextButton(
+                      onPressed: () => setState(() => _limit += 30),
+                      child: Text(
+                        'Tampilkan ${students.length - _limit} siswa lagi',
                       ),
                     ),
                 ],
@@ -607,33 +644,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return data.where((row) => row['id_sesi'] == last).toList();
   }
 
-  Widget _quick(String path, IconData icon, String title, String detail) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Card(
-          color: const Color(0xFFEFF4FF),
-          child: ListTile(
-            leading: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFFE7EEFF),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(9),
-                child: Icon(
-                  icon,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
+  Widget _quick(
+    String path,
+    IconData icon,
+    String title,
+    String detail, {
+    VoidCallback? onTap,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Card(
+      color: const Color(0xFFEFF4FF),
+      child: ListTile(
+        leading: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFFE7EEFF),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Icon(
+              icon,
+              size: 20,
+              color: Theme.of(context).colorScheme.primary,
             ),
-            title: Text(title, style: _rowStyle),
-            subtitle: Text(detail, style: const TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => widget.open(path),
           ),
         ),
-      );
+        title: Text(title, style: _rowStyle),
+        subtitle: Text(detail, style: const TextStyle(fontSize: 12)),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap ?? () => widget.open(path),
+      ),
+    ),
+  );
 
   Widget _summary(List<RowData> records) => Padding(
     padding: const EdgeInsets.only(top: 10),

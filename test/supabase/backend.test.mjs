@@ -295,7 +295,12 @@ try {
     for (const t of [guru, siswa, kepsek]) {
       for (const n of ['tokenGerbang', 'simpanGerbang', 'tandaiAlpaGerbang', 'simpanPengaturanGerbang']) await panggil(n, t, { jenis: 'datang', tanggal: hariIni }, 'permission-denied');
     }
-    for (const t of [guru, siswa]) await panggil('rekapGerbang', t, {}, 'permission-denied');
+    for (const t of [guru2, siswa]) await panggil('rekapGerbang', t, {}, 'permission-denied');
+    // Wali kelas hanya melihat kelasnya, walau meminta kelas lain.
+    for (const isi of [{}, { kelas: 'xi-b' }]) {
+      const r = (await panggil('rekapGerbang', guru, isi)).rows;
+      assert.ok(r.length > 0 && r.every((x) => x.id_kelas === 'uji'));
+    }
     for (const t of [guru, admin]) await panggil('pindaiGerbang', t, { gerbang: 'datang', token: 'x' }, 'permission-denied');
     // Urutan jam, format, dan hari diperiksa.
     for (const salah of [{ datang_batas: '05:00' }, { pulang_mulai: '08:00' }, { pulang_tutup: '7:00' }, { datang_mulai: null }, { hari_aktif: [] }, { hari_aktif: [7] }]) {
@@ -372,6 +377,28 @@ try {
     assert.equal((await panggil('tutupSesi', guru, { id_sesi: jalan.id_sesi })).alpa, n - 1);
     const baru = await panggil('buatSesi', guru, { id_jadwal: await slot('tes-f'), mode: 'manual' });
     assert.equal((await cek(baru.id_sesi, 'nara')).keterangan, 'Demam');
+    // Izin yang baru diisi setelah sesi ditutup mengganti Alpa otomatis, bukan Alpa dari guru.
+    await panggil('simpanAbsensiManual', guru, { id_sesi: baru.id_sesi, id_siswa: 'rana', status: 'alpa' });
+    await panggil('tutupSesi', guru, { id_sesi: baru.id_sesi });
+    const izin = { id_siswa: 'rana', tanggal: hariIni, status: 'izin', keterangan: 'Acara keluarga' };
+    const alpaSistem = async () => (await sql("select count(*)::int as n from absensi a join sesi_absensi s on s.id = a.id_sesi where s.tanggal = '" + hariIni + "' and s.status_sesi = 'ditutup' and a.id_siswa = 'rana' and a.status_absensi = 'alpa' and a.dicatat_oleh = 'sistem'"))[0].n;
+    const harap = await alpaSistem();
+    assert.ok(harap >= 1);
+    await panggil('simpanGerbang', admin, { ...izin, status: 'alpa' });
+    assert.equal(await alpaSistem(), harap);
+    assert.equal((await panggil('simpanGerbang', admin, izin)).sesi_diubah, harap);
+    assert.equal(await alpaSistem(), 0);
+    const diganti = await cek(jalan.id_sesi, 'rana');
+    assert.deepEqual([diganti.status_absensi, diganti.keterangan, diganti.dikunci, diganti.koreksi.dari, diganti.koreksi.oleh], ['izin', 'Acara keluarga', true, 'alpa', 'Pak Arif']);
+    assert.equal((await cek(baru.id_sesi, 'rana')).status_absensi, 'alpa');
+    assert.equal((await panggil('simpanGerbang', admin, izin)).sesi_diubah, 0);
+    // Ringkasan beranda sama dengan daftar gerbang hari ini.
+    const daftar = (await panggil('rekapGerbang', kepsek)).rows; const banyak = (f) => daftar.filter(f).length;
+    const { hari_sekolah, ...ringkas } = (await panggil('berandaData', kepsek)).gerbang;
+    assert.equal(hari_sekolah, true);
+    assert.deepEqual(ringkas, { siswa: daftar.length, datang: banyak((r) => r.jam_datang), terlambat: banyak((r) => r.status_absensi === 'terlambat'),
+      izin: banyak((r) => ['izin', 'sakit'].includes(r.status_absensi)), alpa: banyak((r) => r.status_absensi === 'alpa'),
+      belum: banyak((r) => !r.status_absensi), pulang: banyak((r) => r.jam_pulang) });
     await panggil('hapusMaster', admin, { jenis: 'siswa', id: 'rana' }, 'failed-precondition');
     await atur("datang_mulai = '06:00', datang_tutup = '09:00', pulang_tutup = '15:00', hari_aktif = '{1,2,3,4,5,6}'");
   });

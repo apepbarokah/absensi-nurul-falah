@@ -333,6 +333,50 @@ Uint8List createGateExcel(
   required String until,
 }) {
   final workbook = Excel.createExcel();
+  final summary = workbook['Ringkasan'];
+  summary.appendRow([
+    TextCellValue('Periode'),
+    TextCellValue(from),
+    TextCellValue(until),
+  ]);
+  summary.appendRow(
+    const [
+      'Kelas',
+      'Nama siswa',
+      'NISN',
+      'Hadir',
+      'Terlambat',
+      'Izin',
+      'Sakit',
+      'Alpa',
+      'Total terlambat (menit)',
+      'Tanpa absen pulang',
+    ].map(TextCellValue.new).toList(),
+  );
+  for (final room in _groups(data, 'id_kelas', 'kelas')) {
+    for (final list in _groups(room, 'id_siswa', 'siswa')) {
+      summary.appendRow([
+        for (final key in const ['kelas', 'siswa', 'nisn'])
+          TextCellValue(valueOf(list.first, key)),
+        for (final status in AttendanceStatus.values)
+          IntCellValue(countOf(list, {status})),
+        IntCellValue(
+          list.fold(
+            0,
+            (total, row) =>
+                total + ((row['menit_terlambat'] as num?)?.toInt() ?? 0),
+          ),
+        ),
+        IntCellValue(
+          list
+              .where(
+                (row) => row['jam_datang'] != null && row['jam_pulang'] == null,
+              )
+              .length,
+        ),
+      ]);
+    }
+  }
   final sheet = workbook['Absensi gerbang'];
   sheet.appendRow([
     TextCellValue('Periode'),

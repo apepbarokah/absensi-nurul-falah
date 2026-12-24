@@ -16,7 +16,23 @@ import 'school_api.dart';
 String _clock(Object? value) => clockWib(value).replaceAll(' WIB', '');
 String _dotted(Object? time) => '$time'.replaceAll(':', '.');
 
-/// Absensi gerbang harian. Kepala sekolah hanya melihat rekapnya.
+/// Ringkasan gerbang hari ini untuk beranda admin dan kepala sekolah.
+String? gateSummary(Object? data) {
+  if (data is! Map) return null;
+  int n(String key) => (data[key] as num?)?.toInt() ?? 0;
+  if (data['hari_sekolah'] != true && n('belum') == n('siswa')) {
+    return 'Hari ini bukan hari sekolah';
+  }
+  return [
+    '${n('datang')} dari ${n('siswa')} siswa datang',
+    if (n('terlambat') > 0) '${n('terlambat')} terlambat',
+    if (n('izin') > 0) '${n('izin')} izin/sakit',
+    if (n('alpa') > 0) '${n('alpa')} alpa',
+    if (n('belum') > 0) '${n('belum')} belum tercatat',
+  ].join(' \u00b7 ');
+}
+
+/// Absensi gerbang harian. Kepala sekolah dan wali kelas hanya melihat rekapnya.
 class GateScreen extends StatefulWidget {
   const GateScreen({super.key, required this.api, required this.admin});
   final SchoolApi api;
@@ -158,12 +174,19 @@ class _GateScreenState extends State<GateScreen> {
   }
 
   Future<void> _edit(RowData row) async {
-    final saved = await showDialog<bool>(
+    final saved = await showDialog<int>(
       context: context,
       builder: (context) =>
           _GateDialog(api: widget.api, row: row, date: dateKey(_date)),
     );
-    if (saved == true && mounted) _refresh();
+    if (saved == null || !mounted) return;
+    showAppSnackbar(
+      context,
+      saved > 0
+          ? 'Tersimpan. Alpa pada $saved pelajaran ikut diperbarui.'
+          : 'Catatan disimpan.',
+    );
+    _refresh();
   }
 
   Future<void> _markAbsent(int missing) async {
@@ -327,19 +350,27 @@ class _GateScreenState extends State<GateScreen> {
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
-                  initialValue: classes.containsKey(_class) ? _class : '',
+                  initialValue:
+                      classes.length > 1 && classes.containsKey(_class)
+                      ? _class
+                      : '',
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Kelas'),
                   items: [
-                    const DropdownMenuItem(
+                    DropdownMenuItem(
                       value: '',
-                      child: Text('Semua kelas'),
-                    ),
-                    for (final entry in classes.entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
+                      child: Text(
+                        classes.length == 1
+                            ? classes.values.single
+                            : 'Semua kelas',
                       ),
+                    ),
+                    if (classes.length > 1)
+                      for (final entry in classes.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
                   ],
                   onChanged: (value) => setState(() {
                     _class = value ?? '';
@@ -531,10 +562,7 @@ class _GateQrState extends State<GateQr> {
             child: const Text('Tampilkan layar penuh'),
           ),
           if (demoMode)
-            TextButton(
-              onPressed: _copy,
-              child: const Text('Salin kode demo'),
-            ),
+            TextButton(onPressed: _copy, child: const Text('Salin kode demo')),
         ],
       ),
     ],
@@ -678,7 +706,7 @@ class _GateDialogState extends State<_GateDialog> {
       _error = null;
     });
     try {
-      await widget.api.call('simpanGerbang', {
+      final result = await widget.api.call('simpanGerbang', {
         'id_siswa': widget.row['id_siswa'],
         'tanggal': widget.date,
         'status': _status,
@@ -686,7 +714,9 @@ class _GateDialogState extends State<_GateDialog> {
         if (_status == 'datang') 'jam_pulang': _leave,
         'keterangan': _note.text,
       });
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, (result['sesi_diubah'] as num?)?.toInt() ?? 0);
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -749,9 +779,13 @@ class _GateDialogState extends State<_GateDialog> {
               labelText: _status == 'izin' || _status == 'sakit'
                   ? 'Keterangan *'
                   : 'Keterangan',
-              helperText: _status == 'datang'
-                  ? 'Wajib diisi jika pulang lebih awal.'
-                  : null,
+              helperMaxLines: 3,
+              helperText: switch (_status) {
+                'datang' => 'Wajib diisi jika pulang lebih awal.',
+                'izin' || 'sakit' =>
+                  'Alpa otomatis pada pelajaran hari itu ikut berubah.',
+                _ => null,
+              },
             ),
           ),
         if (_error != null)
