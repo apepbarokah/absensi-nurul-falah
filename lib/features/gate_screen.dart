@@ -72,6 +72,7 @@ class _GateScreenState extends State<GateScreen> {
   bool _polling = false;
 
   bool get _today => dateKey(_date) == dateKey(toWib());
+  bool get _ahead => dateKey(_date).compareTo(dateKey(toWib())) > 0;
 
   Future<RowData> _load() =>
       widget.api.call('rekapGerbang', {'dari': dateKey(_date)});
@@ -118,7 +119,12 @@ class _GateScreenState extends State<GateScreen> {
       context: context,
       initialDate: _date,
       firstDate: DateTime(now.year - 4),
-      lastDate: DateTime(now.year, now.month, now.day),
+      // Admin dapat mencatat izin untuk hari yang belum tiba.
+      lastDate: DateTime(
+        now.year,
+        now.month,
+        now.day + (widget.admin ? 31 : 0),
+      ),
     );
     if (picked == null || !mounted) return;
     _date = picked;
@@ -361,6 +367,12 @@ class _GateScreenState extends State<GateScreen> {
             ),
             const SizedBox(height: 16),
           ],
+          if (_ahead) ...[
+            const Text(
+              'Tanggal ini belum tiba. Izin dan sakit sudah bisa dicatat.',
+            ),
+            const SizedBox(height: 16),
+          ],
           if (widget.admin && _today && holiday == null) ...[
             Card(
               child: Padding(
@@ -468,7 +480,11 @@ class _GateScreenState extends State<GateScreen> {
               ),
             ],
           ),
-          if (widget.admin && missing > 0 && arrivalClosed && holiday == null)
+          if (widget.admin &&
+              missing > 0 &&
+              arrivalClosed &&
+              !_ahead &&
+              holiday == null)
             Align(
               alignment: Alignment.centerLeft,
               child: Padding(
@@ -743,6 +759,22 @@ class _TimeTile extends StatelessWidget {
   );
 }
 
+/// Hasil pencatatan izin beberapa hari untuk admin.
+String leaveMessage(String status, RowData result) {
+  int count(String key) => (result[key] as num?)?.toInt() ?? 0;
+  return [
+    status == 'belum'
+        ? 'Izin ${count('hari')} hari dihapus.'
+        : '${parseStatus(status)!.label} dicatat untuk ${count('hari')} hari sekolah.',
+    if (count('dilewati') > 0)
+      '${count('dilewati')} hari dilewati karena siswa sudah datang.',
+    if (count('sesi_diubah') > 0)
+      'Alpa pada ${count('sesi_diubah')} pelajaran ikut diperbarui.',
+    if (count('sesi_dibatalkan') > 0)
+      'Izin pada ${count('sesi_dibatalkan')} pelajaran dibatalkan. Periksa absensinya.',
+  ].join(' ');
+}
+
 class _GateDialog extends StatefulWidget {
   const _GateDialog({required this.api, required this.row, required this.date});
   final SchoolApi api;
@@ -760,7 +792,7 @@ class _GateDialogState extends State<_GateDialog> {
     'izin' => 'izin',
     'sakit' => 'sakit',
     'alpa' => 'alpa',
-    _ => 'datang',
+    _ => _ahead ? 'izin' : 'datang',
   };
   late String? _arrival =
       _time(widget.row['jam_datang']) ??
@@ -768,13 +800,36 @@ class _GateDialogState extends State<_GateDialog> {
           ? toWib().toIso8601String().substring(11, 16)
           : null);
   late String? _leave = _time(widget.row['jam_pulang']);
+
+  /// Hari terakhir izin. Kosong berarti hanya satu hari.
+  DateTime? _until;
   String? _error;
   bool _busy = false;
 
-  bool get _cancelsLeave {
-    const leave = {'izin', 'sakit'};
-    return leave.contains(widget.row['status_absensi']) &&
-        !leave.contains(_status);
+  static const _leaves = {'izin', 'sakit'};
+  bool get _ahead => widget.date.compareTo(dateKey(toWib())) > 0;
+  bool get _cancelsLeave =>
+      _leaves.contains(widget.row['status_absensi']) &&
+      !_leaves.contains(_status);
+
+  /// Izin dapat dicatat atau dihapus untuk beberapa hari sekaligus.
+  bool get _ranged =>
+      _leaves.contains(_status) || (_status == 'belum' && _cancelsLeave);
+
+  Future<void> _pickUntil() async {
+    final start = DateTime.parse(widget.date);
+    final now = toWib();
+    final limit = DateTime(now.year, now.month, now.day + 31);
+    final longest = DateTime(start.year, start.month, start.day + 30);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _until ?? start,
+      firstDate: start,
+      lastDate: longest.isAfter(limit) ? limit : longest,
+    );
+    if (picked != null && mounted) {
+      setState(() => _until = picked == start ? null : picked);
+    }
   }
 
   static String? _time(Object? value) =>
@@ -792,6 +847,17 @@ class _GateDialogState extends State<_GateDialog> {
       _error = null;
     });
     try {
+      if (_ranged && _until != null) {
+        final result = await widget.api.call('simpanIzin', {
+          'id_siswa': widget.row['id_siswa'],
+          'dari': widget.date,
+          'sampai': dateKey(_until!),
+          'status': _status,
+          if (_status != 'belum') 'keterangan': _note.text,
+        });
+        if (mounted) Navigator.pop(context, leaveMessage(_status, result));
+        return;
+      }
       final result = await widget.api.call('simpanGerbang', {
         'id_siswa': widget.row['id_siswa'],
         'tanggal': widget.date,
@@ -837,10 +903,10 @@ class _GateDialogState extends State<_GateDialog> {
           decoration: const InputDecoration(labelText: 'Status'),
           items: [
             for (final entry in {
-              'datang': 'Datang',
+              if (!_ahead) 'datang': 'Datang',
               'izin': 'Izin',
               'sakit': 'Sakit',
-              'alpa': 'Alpa',
+              if (!_ahead) 'alpa': 'Alpa',
               if (widget.row['status_absensi'] != null)
                 'belum': 'Hapus catatan',
             }.entries)
@@ -866,6 +932,39 @@ class _GateDialogState extends State<_GateDialog> {
             value: _leave,
             onChanged: _busy ? null : (value) => setState(() => _leave = value),
             onClear: () => setState(() => _leave = null),
+          ),
+        ],
+        if (_ranged) ...[
+          const SizedBox(height: 16),
+          InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Sampai tanggal',
+              helperText: _until == null
+                  ? 'Hanya ${longDate(DateTime.parse(widget.date))}.'
+                  : 'Hari libur dan hari tanpa sekolah dilewati.',
+              helperMaxLines: 2,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(longDate(_until ?? DateTime.parse(widget.date))),
+                ),
+                if (_until != null)
+                  IconButton(
+                    tooltip: 'Jadikan satu hari',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _until = null),
+                    icon: const Icon(Icons.close),
+                  ),
+                IconButton(
+                  tooltip: 'Pilih tanggal akhir',
+                  onPressed: _busy ? null : _pickUntil,
+                  icon: const Icon(Icons.calendar_today_outlined),
+                ),
+              ],
+            ),
           ),
         ],
         if (_cancelsLeave)

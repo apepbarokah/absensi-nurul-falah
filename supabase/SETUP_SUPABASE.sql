@@ -1448,7 +1448,10 @@ declare akun public.users := private.masuk('admin'); w public.siswa; h public.ab
 begin
   select * into w from public.siswa where id = private.kunci(data, 'id_siswa');
   if w.id is null then perform private.gagal('not-found', 'Siswa tidak ditemukan.'); end if;
-  if hari > private.hari_ini() then perform private.gagal('invalid-argument', 'Tanggal belum tiba.'); end if;
+  -- Hanya izin dan sakit yang boleh dicatat lebih dulu.
+  if hari > private.hari_ini() + 31 or (hari > private.hari_ini() and coalesce(v_status, '') not in ('izin','sakit','belum')) then
+    perform private.gagal('invalid-argument', 'Tanggal belum tiba.');
+  end if;
   if v_status is null or v_status not in ('datang','izin','sakit','alpa','belum') then
     perform private.gagal('invalid-argument', 'Pilih status kehadiran.');
   end if;
@@ -1509,6 +1512,50 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'sesi_diubah', diubah, 'sesi_dibatalkan', dibatalkan);
 end $$;
+
+-- Izin atau sakit beberapa hari sekaligus, atau pembatalannya dengan status "belum". Hari libur dan hari
+-- di luar hari sekolah dilewati. Setelah hari pertama, hari yang siswanya sudah tercatat datang tidak ditimpa.
+create or replace function public."simpanIzin"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare akun public.users := private.masuk('admin'); v_siswa text := private.kunci(data, 'id_siswa'); v_status text := data ->> 'status';
+  dari date := private.tanggal(data ->> 'dari', 'Tanggal awal'); sampai date := private.tanggal(data ->> 'sampai', 'Tanggal akhir');
+  hari date; ada text; hasil jsonb; dicatat integer := 0; dilewati integer := 0; diubah integer := 0; dibatalkan integer := 0;
+begin
+  if v_status is null or v_status not in ('izin','sakit','belum') then perform private.gagal('invalid-argument', 'Pilih Izin atau Sakit.'); end if;
+  if sampai < dari or sampai - dari > 30 then perform private.gagal('invalid-argument', 'Pilih rentang izin paling lama 31 hari.'); end if;
+  if v_status <> 'belum' then perform private.teks(data, 'keterangan', 'Keterangan izin atau sakit'); end if;
+  for hari in select dari + i from generate_series(0, sampai - dari) i
+      where private.libur(dari + i) is null and extract(dow from dari + i)::smallint in (select unnest(hari_aktif) from public.pengaturan_gerbang) order by i loop
+    select status_absensi into ada from public.absensi_harian where tanggal = hari and id_siswa = v_siswa;
+    if v_status = 'belum' and coalesce(ada, '') not in ('izin','sakit') then continue; end if;
+    if hari > dari and ada in ('hadir','terlambat') then dilewati := dilewati + 1; continue; end if;
+    hasil := public."simpanGerbang"(jsonb_build_object('id_siswa', v_siswa, 'tanggal', hari, 'status', v_status, 'keterangan', data -> 'keterangan'));
+    dicatat := dicatat + 1;
+    diubah := diubah + (hasil ->> 'sesi_diubah')::integer; dibatalkan := dibatalkan + (hasil ->> 'sesi_dibatalkan')::integer;
+  end loop;
+  if dicatat = 0 then
+    perform private.gagal('failed-precondition', case when v_status = 'belum' then 'Tidak ada izin pada rentang ini.' else 'Tidak ada hari sekolah pada rentang ini.' end);
+  end if;
+  perform private.beri_tahu((select uid from public.siswa where id = v_siswa), case when v_status = 'belum' then 'Izin dibatalkan' else initcap(v_status) || ' dicatat' end,
+    to_char(dari, 'DD/MM/YYYY') || case when sampai > dari then ' sampai ' || to_char(sampai, 'DD/MM/YYYY') else '' end || '.');
+  return jsonb_build_object('hari', dicatat, 'dilewati', dilewati, 'sesi_diubah', diubah, 'sesi_dibatalkan', dibatalkan);
+end $$;
+
+-- Izin untuk hari yang belum tiba mengikuti kelas terbaru, dan gugur bila siswa tidak aktif lagi.
+create or replace function private.sesuaikan_izin_mendatang() returns trigger
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+begin
+  if new.status_siswa <> 'aktif' then
+    delete from public.absensi_harian where id_siswa = new.id and tanggal > private.hari_ini();
+  else
+    update public.absensi_harian set id_kelas = new.id_kelas where id_siswa = new.id and tanggal > private.hari_ini();
+  end if;
+  return null;
+end $$;
+drop trigger if exists siswa_izin_mendatang on public.siswa;
+create trigger siswa_izin_mendatang after update of id_kelas, status_siswa on public.siswa for each row
+  when (old.id_kelas is distinct from new.id_kelas or old.status_siswa is distinct from new.status_siswa)
+  execute function private.sesuaikan_izin_mendatang();
 
 create or replace function public."tandaiAlpaGerbang"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
@@ -1572,6 +1619,8 @@ begin
   if sampai < dari or sampai - dari > 61 then perform private.gagal('invalid-argument', 'Pilih rentang libur paling lama 62 hari.'); end if;
   insert into public.hari_libur(tanggal, nama) select dari + i, v_nama from generate_series(0, sampai - dari) i
   on conflict (tanggal) do update set nama = excluded.nama;
+  -- Izin yang dicatat lebih dulu tidak diperlukan pada hari libur.
+  delete from public.absensi_harian where tanggal between dari and sampai and tanggal > private.hari_ini();
   if data ->> 'hapus_alpa' = 'true' then
     delete from public.absensi_harian where tanggal between dari and sampai and status_absensi = 'alpa';
     get diagnostics dihapus = row_count;
@@ -1801,7 +1850,7 @@ begin
       'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','imporGuru','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','pantauSesi','siapkanSusulan','simpanSusulan','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
-      'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','hariLibur','simpanLibur','hapusLibur','cadanganData','pulihkanCadangan')) loop
+      'simpanGerbang','simpanIzin','tandaiAlpaGerbang','simpanPengaturanGerbang','hariLibur','simpanLibur','hapusLibur','cadanganData','pulihkanCadangan')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);
     if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun','pulihkanCadangan') then
       execute format('grant execute on function %s to service_role', f.nama);

@@ -82,6 +82,7 @@ class _FakeApi implements SchoolApi {
         'sesi_diubah': data['status'] == 'izin' ? 2 : 0,
         if (leave) 'sesi_dibatalkan': 3,
       },
+      'simpanIzin' => {'hari': 3, 'dilewati': 0},
       _ => {'ok': true},
     };
   }
@@ -136,6 +137,50 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('Izin beberapa hari dicatat sekaligus', (tester) async {
+    final api = _FakeApi();
+    await _show(tester, GateScreen(api: api, admin: true), 360);
+    await tester.tap(find.byTooltip('Ubah catatan Bagas Pratama'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sampai tanggal'), findsNothing);
+    await tester.tap(find.text('Datang').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sakit').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Sampai tanggal'), findsOneWidget);
+    await tester.tap(find.byTooltip('Pilih tanggal akhir'));
+    await tester.pumpAndSettle();
+    // Bulan berikutnya bila hari ini akhir bulan.
+    final now = toWib();
+    final last = DateTime(now.year, now.month, now.day + 2);
+    if (last.month != now.month) {
+      await tester.tap(find.byTooltip('Bulan berikutnya'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('${last.day}').last);
+    await tester.tap(
+      find.text(
+        MaterialLocalizations.of(tester.element(find.byType(DatePickerDialog)))
+            .okButtonLabel,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Tifus');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    final saved = api.calls.firstWhere((call) => call.$1 == 'simpanIzin').$2;
+    expect(saved, {
+      'id_siswa': 'b',
+      'dari': dateKey(now),
+      'sampai': dateKey(last),
+      'status': 'sakit',
+      'keterangan': 'Tifus',
+    });
+    expect(find.text('Sakit dicatat untuk 3 hari sekolah.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('Kepala sekolah hanya melihat rekap', (tester) async {
     final api = _FakeApi();
