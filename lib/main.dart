@@ -41,6 +41,9 @@ class _BootstrapState extends State<_Bootstrap> {
     builder: (context, snapshot) {
       if (snapshot.data case final auth?) return MyApp(auth: auth);
       return MaterialApp(
+        locale: appLocale,
+        supportedLocales: const [appLocale],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: buildAppTheme(),
         debugShowCheckedModeBanner: false,
         home: Scaffold(
@@ -160,6 +163,9 @@ class _MyAppState extends State<MyApp> {
   @override
   Widget build(BuildContext context) => MaterialApp.router(
     routerConfig: _router,
+    locale: appLocale,
+    supportedLocales: const [appLocale],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     debugShowCheckedModeBanner: false,
     theme: buildAppTheme(),
     title: 'SIA MA Nurul Falah',

@@ -267,6 +267,25 @@ bool scheduleOccursOn(RowData row, DateTime date) {
       : specificDate == dateKey(date);
 }
 
+const months = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+/// Contoh: 25 Desember 2026.
+String longDate(DateTime date) =>
+    '${date.day} ${months[date.month - 1]} ${date.year}';
+
 const weekdays = [
   'Minggu',
   'Senin',

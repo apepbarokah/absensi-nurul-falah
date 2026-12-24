@@ -707,21 +707,7 @@ String _counts(List<RowData> data) =>
     AttendanceStatus.values.map((status) => countOf(data, {status})).join('/');
 
 String _reportDate(DateTime date) {
-  const months = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
-  return '${weekdays[date.weekday % 7]}, ${date.day} ${months[date.month - 1]} ${date.year}';
+  return '${weekdays[date.weekday % 7]}, ${longDate(date)}';
 }
 
 class _ReportRow extends StatelessWidget {

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+/// Teks bawaan seperti pemilih tanggal dan jam selalu berbahasa Indonesia,
+/// apa pun bahasa perangkatnya.
+const appLocale = Locale('id');
+
 ThemeData buildAppTheme() {
   const blue = Color(0xFF164EE4);
   const paleBlue = Color(0xFFEFF4FF);

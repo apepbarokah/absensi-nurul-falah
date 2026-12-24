@@ -95,6 +95,9 @@ Future<void> _show(WidgetTester tester, Widget child, double width) async {
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
+      locale: appLocale,
+      supportedLocales: const [appLocale],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: buildAppTheme(),
       home: Scaffold(body: child),
     ),
@@ -247,6 +250,30 @@ void main() {
     expect(saves.first.$2['nama'], 'Natal');
     expect(find.textContaining('28 Alpa gerbang dihapus'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Pemilih tanggal dan jam berbahasa Indonesia', (tester) async {
+    await _show(tester, HolidayScreen(api: _FakeApi()), 360);
+    await tester.tap(find.text('Tambah libur'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+    await tester.pumpAndSettle();
+    final now = toWib();
+    expect(find.text('${months[now.month - 1]} ${now.year}'), findsWidgets);
+    expect(find.text('Simpan'), findsWidgets);
+    expect(find.text('Save'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await _show(tester, GateScreen(api: _FakeApi(), admin: true), 360);
+    await tester.tap(find.text('Atur jam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('06.00'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.text('Batal'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   test('Ringkasan gerbang untuk beranda', () {

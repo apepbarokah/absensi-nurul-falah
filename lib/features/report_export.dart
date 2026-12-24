@@ -216,9 +216,9 @@ Future<Uint8List> createAttendancePdf(
     final students = _groups(room, 'id_siswa', 'siswa');
     report.section('Rekap kehadiran siswa', 'Kelas $name', [
       report.line('Kelas: $name'),
-      report.line('Periode: ${info.from} sampai ${info.until}'),
+      report.line('Periode: ${_period(info.from, info.until)}'),
       if (info.filters.isNotEmpty) report.line('Filter: ${info.filters}'),
-      report.line('Dicetak: ${dateKey(toWib())}'),
+      report.line('Dicetak: ${longDate(toWib())}'),
       if (!info.partial)
         report.line('Kehadiran = (Hadir + Terlambat) ÷ total catatan.'),
       pdf.SizedBox(height: 8),
@@ -280,7 +280,7 @@ Future<Uint8List> createStudentPdf(List<RowData> data, ReportInfo info) async {
     report.line('Nama: ${valueOf(student, 'siswa')}'),
     report.line('NISN: ${valueOf(student, 'nisn')}'),
     report.line('Kelas: ${valueOf(student, 'kelas')}'),
-    report.line('Periode: ${info.from} sampai ${info.until}'),
+    report.line('Periode: ${_period(info.from, info.until)}'),
     if (info.filters.isNotEmpty) report.line('Filter: ${info.filters}'),
     report.heading('Kehadiran per mata pelajaran'),
     report.table(
@@ -313,7 +313,7 @@ Future<Uint8List> createStudentPdf(List<RowData> data, ReportInfo info) async {
         [
           for (final row in absences)
             [
-              dateKey(toWib(row['tanggal'])),
+              longDate(toWib(row['tanggal'])),
               valueOf(row, 'mapel'),
               parseStatus(row['status_absensi'])?.label ?? '',
               valueOf(row, 'keterangan'),
@@ -326,6 +326,10 @@ Future<Uint8List> createStudentPdf(List<RowData> data, ReportInfo info) async {
   ]);
   return report.save();
 }
+
+String _period(String from, String until) => from == until
+    ? longDate(DateTime.parse(from))
+    : '${longDate(DateTime.parse(from))} sampai ${longDate(DateTime.parse(until))}';
 
 /// [totals] berarti [data] sudah dihitung per siswa oleh server, tanpa rincian harian.
 Uint8List createGateExcel(

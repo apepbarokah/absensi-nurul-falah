@@ -786,21 +786,7 @@ const _sectionStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w800);
 const _rowStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
 
 String _displayDate(DateTime date) {
-  const months = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ];
-  return '${weekdays[date.weekday % 7]}, ${date.day} ${months[date.month - 1]} ${date.year}';
+  return '${weekdays[date.weekday % 7]}, ${longDate(date)}';
 }
 
 class _DashboardStatus extends StatelessWidget {
