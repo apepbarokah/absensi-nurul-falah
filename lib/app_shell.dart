@@ -6,7 +6,7 @@ import 'auth_service.dart';
 import 'core/app_theme.dart';
 import 'core/widgets/motion.dart';
 import 'core/widgets/school_logo.dart';
-import 'features/backup.dart';
+import 'features/master_menu.dart';
 import 'features/attendance_screen.dart';
 import 'features/dashboard_screen.dart';
 import 'features/gate_screen.dart';
@@ -27,32 +27,32 @@ List<Destination> destinationsFor(AppRole role) => [
     path: 'beranda',
     label: 'Beranda',
     icon: Icons.home_outlined,
-    active: Icons.home_rounded,
+    active: Icons.home,
   ),
   switch (role) {
     AppRole.admin => (
       path: 'data-master',
       label: 'Data Master',
       icon: Icons.folder_outlined,
-      active: Icons.folder_rounded,
+      active: Icons.folder,
     ),
     AppRole.guru => (
       path: 'buat-qr',
       label: 'Absensi QR',
       icon: Icons.qr_code_2_outlined,
-      active: Icons.qr_code_2_rounded,
+      active: Icons.qr_code_2,
     ),
     AppRole.siswa => (
       path: 'scan-qr',
       label: 'Pindai QR',
       icon: Icons.qr_code_scanner_outlined,
-      active: Icons.qr_code_scanner_rounded,
+      active: Icons.qr_code_scanner,
     ),
     AppRole.kepalaSekolah => (
       path: 'rekap',
       label: 'Rekap',
       icon: Icons.bar_chart_outlined,
-      active: Icons.bar_chart_rounded,
+      active: Icons.bar_chart,
     ),
   },
   if (role == AppRole.admin || role == AppRole.kepalaSekolah)
@@ -60,33 +60,33 @@ List<Destination> destinationsFor(AppRole role) => [
       path: 'gerbang',
       label: 'Gerbang',
       icon: Icons.sensor_door_outlined,
-      active: Icons.sensor_door_rounded,
+      active: Icons.sensor_door,
     ),
   if (role == AppRole.admin || role == AppRole.guru)
     (
       path: 'rekap',
       label: 'Rekap',
       icon: Icons.bar_chart_outlined,
-      active: Icons.bar_chart_rounded,
+      active: Icons.bar_chart,
     ),
   if (role == AppRole.siswa)
     (
       path: 'riwayat',
       label: 'Riwayat',
       icon: Icons.history_outlined,
-      active: Icons.history_rounded,
+      active: Icons.history,
     ),
   (
     path: 'notifikasi',
     label: 'Notifikasi',
     icon: Icons.notifications_outlined,
-    active: Icons.notifications_rounded,
+    active: Icons.notifications,
   ),
   (
     path: 'profil',
     label: 'Profil',
     icon: Icons.person_outline,
-    active: Icons.person_rounded,
+    active: Icons.person,
   ),
 ];
 
@@ -177,24 +177,15 @@ class _AppShellState extends State<AppShell> {
         api: _api,
         onChanged: widget.auth.refreshAccount,
       ),
-      'data-master' when widget.detail == null => ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          for (final entry in masterDestinations.entries)
-            Card(
-              child: ListTile(
-                title: Text(entry.value),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _open('data-master/${entry.key}'),
-              ),
-            ),
-          BackupCard(api: _api),
-        ],
+      'data-master' when widget.detail == null => MasterMenu(
+        api: _api,
+        open: (slug) => _open('data-master/$slug'),
       ),
       'data-master' => MasterScreen(
         key: ValueKey('${widget.detail} ${widget.query}'),
         api: _api,
         initialQuery: widget.query ?? '',
+        onSwitch: (slug) => _open('data-master/$slug'),
         kind: switch (widget.detail) {
           'akun' => 'users',
           'mata-pelajaran' => 'mata_pelajaran',
@@ -275,7 +266,7 @@ class _AppShellState extends State<AppShell> {
                   icon: Badge(
                     isLabelVisible: count > 0,
                     label: Text(count >= 100 ? '99+' : '$count'),
-                    child: const Icon(Icons.notifications_rounded),
+                    child: const Icon(Icons.notifications_outlined),
                   ),
                 );
               },

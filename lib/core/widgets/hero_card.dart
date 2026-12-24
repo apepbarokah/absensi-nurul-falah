@@ -183,7 +183,6 @@ typedef MenuEntry = ({
   IconData icon,
   String title,
   String detail,
-  Color color,
   VoidCallback onTap,
 });
 
@@ -202,7 +201,7 @@ class MenuGrid extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              IconBadge(entry.icon, color: entry.color),
+              IconSlot(entry.icon),
               const SizedBox(height: 10),
               Text(
                 entry.title,

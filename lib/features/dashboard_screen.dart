@@ -236,7 +236,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Pindai QR',
-                icon: Icons.qr_code_scanner_rounded,
+                icon: Icons.qr_code_scanner_outlined,
                 onTap: () => widget.open('scan-qr'),
               ),
             )
@@ -270,7 +270,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Buat QR',
-                icon: Icons.qr_code_2_rounded,
+                icon: Icons.qr_code_2_outlined,
                 onTap: () => widget.open('buat-qr'),
               ),
             )
@@ -292,7 +292,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'Lihat rekap',
-                icon: Icons.bar_chart_rounded,
+                icon: Icons.bar_chart_outlined,
                 onTap: () => widget.open('rekap'),
               ),
             )
@@ -312,26 +312,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               primary: (
                 label: 'QR gerbang',
-                icon: Icons.qr_code_2_rounded,
+                icon: Icons.qr_code_2_outlined,
                 onTap: () => widget.open('gerbang'),
               ),
             );
       final menu = <MenuEntry>[
         if (_teacher && missed > 0)
           (
-            icon: Icons.assignment_late_rounded,
+            icon: Icons.assignment_late_outlined,
             title: 'Absensi terlewat',
             detail: '$missed pelajaran belum diabsen. Isi susulan.',
-            color: const Color(0xFFB3401F),
             onTap: () => _push(MissedLessonsScreen(api: widget.api)),
           ),
         if (_teacher &&
             valueOf(widget.account.data, 'wali_kelas_id_kelas').isNotEmpty)
           (
-            icon: Icons.sensor_door_rounded,
+            icon: Icons.sensor_door_outlined,
             title: 'Gerbang kelas wali',
             detail: 'Jam datang dan pulang siswa Anda',
-            color: const Color(0xFF17714A),
             onTap: () => _push(
               Scaffold(
                 appBar: AppBar(title: const Text('Gerbang kelas wali')),
@@ -341,34 +339,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         if (!_teacher && !_student) ...[
           (
-            icon: Icons.fact_check_rounded,
+            icon: Icons.fact_check_outlined,
             title: 'Pantau pelajaran',
             detail: 'Cek kelas yang belum diabsen',
-            color: Brand.blue,
             onTap: _monitor,
           ),
           (
-            icon: Icons.sensor_door_rounded,
+            icon: Icons.sensor_door_outlined,
             title: 'Absensi gerbang',
             detail:
                 gateSummary(data['gerbang']) ?? 'Lihat datang dan pulang siswa',
-            color: const Color(0xFF17714A),
             onTap: () => widget.open('gerbang'),
           ),
         ],
         if (!_teacher && !_student && !_principal) ...[
           (
-            icon: Icons.people_outline_rounded,
+            icon: Icons.people_outlined,
             title: 'Kelola data siswa',
             detail: 'Cari, ubah, atau impor data siswa',
-            color: const Color(0xFF6B3FB0),
             onTap: () => widget.open('data-master/siswa'),
           ),
           (
-            icon: Icons.bar_chart_rounded,
+            icon: Icons.bar_chart_outlined,
             title: 'Lihat rekap absensi',
             detail: 'Periksa catatan kehadiran kelas',
-            color: const Color(0xFF9A5B00),
             onTap: () => widget.open('rekap'),
           ),
         ],
@@ -613,7 +607,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         _ => [
                           if (students.isEmpty && _class.isEmpty)
                             const EmptyState(
-                              icon: Icons.groups_rounded,
+                              icon: Icons.groups_outlined,
                               title: 'Belum ada catatan siswa.',
                             )
                           else ...[
@@ -686,7 +680,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _stat(
           'Total guru',
           '${(data['totals'] as List)[1]}',
-          Icons.people_outline_rounded,
+          Icons.people_outlined,
         ),
         for (final state in AttendanceStatus.values)
           _stat(
@@ -698,13 +692,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _stat(
           'Total kelas',
           '${(data['totals'] as List)[2]}',
-          Icons.meeting_room_rounded,
+          Icons.meeting_room_outlined,
         ),
       ],
       _stat(
         'Sesi aktif',
         '${(data['totals'] as List)[3]}',
-        Icons.qr_code_rounded,
+        Icons.qr_code_outlined,
       ),
       _stat(
         'Kehadiran hari ini',
@@ -712,7 +706,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           (data['totals'] as List)[5] as num,
           (data['totals'] as List)[4] as num,
         ),
-        Icons.bar_chart_rounded,
+        Icons.bar_chart_outlined,
       ),
       if (_principal) ...[
         _stat(
@@ -721,12 +715,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             (data['totals'] as List)[8] as num,
             (data['totals'] as List)[7] as num,
           ),
-          Icons.calendar_month_rounded,
+          Icons.calendar_month_outlined,
         ),
         _stat(
           'Alpa hari ini',
           '${(data['totals'] as List)[6]}',
-          Icons.warning_amber_rounded,
+          Icons.warning_amber_outlined,
         ),
       ],
     ]),
@@ -746,7 +740,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: ListTile(
             title: Text('${session['kelas']} · ${session['mapel']}'),
             subtitle: Text(valueOf(session, 'guru')),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: const Icon(Icons.chevron_right_outlined),
             onTap: () => Navigator.push<void>(
               context,
               MaterialPageRoute(
@@ -981,7 +975,7 @@ class _Header extends StatelessWidget {
             },
             decoration: const InputDecoration(
               hintText: 'Cari nama atau NISN siswa',
-              prefixIcon: Icon(Icons.search_rounded),
+              prefixIcon: Icon(Icons.search_outlined),
               border: _searchBorder,
               enabledBorder: _searchBorder,
             ),

@@ -336,7 +336,7 @@ class _AccountBatchScreenState extends State<AccountBatchScreen> {
                           const SizedBox(height: 12),
                           FilledButton.icon(
                             onPressed: _download,
-                            icon: const Icon(Icons.download_rounded),
+                            icon: const Icon(Icons.download_outlined),
                             label: const Text('Unduh Excel'),
                           ),
                         ],

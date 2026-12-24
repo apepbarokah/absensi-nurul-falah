@@ -380,7 +380,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   '${session.first['mapel']} · ${session.first['kelas']}',
                 ),
                 subtitle: Text(dateKey(toWib(session.first['tanggal']))),
-                trailing: const Icon(Icons.chevron_right_rounded),
+                trailing: const Icon(Icons.chevron_right_outlined),
                 onTap: () {
                   Navigator.pop(context);
                   _session(valueOf(session.first, 'id_sesi'));
@@ -401,7 +401,7 @@ class _ReportScreenState extends State<ReportScreen> {
         leading: const CircleAvatar(
           radius: 16,
           backgroundColor: Color(0xFFEFF4FF),
-          child: Icon(Icons.event_rounded, size: 17, color: Color(0xFF34548F)),
+          child: Icon(Icons.event_outlined, size: 17, color: Color(0xFF34548F)),
         ),
         trailing: _ReportBadge(status: parseStatus(row['status_absensi'])),
         onTap: () => showDialog<void>(
@@ -504,7 +504,7 @@ class _ReportScreenState extends State<ReportScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
                     label: Text(
                       _from == _until
                           ? _from.split('-').reversed.join('/')
@@ -547,7 +547,7 @@ class _ReportScreenState extends State<ReportScreen> {
             children: [
               OutlinedButton.icon(
                 onPressed: () => _filterSheet(options),
-                icon: const Icon(Icons.tune_rounded),
+                icon: const Icon(Icons.tune_outlined),
                 label: Text(_active == 0 ? 'Filter' : 'Filter ($_active)'),
               ),
               if (!widget.student && records.isNotEmpty) ...[
@@ -556,7 +556,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ? null
                       : () => _export(records, 'pdf', options),
                   icon: const Icon(
-                    Icons.picture_as_pdf_rounded,
+                    Icons.picture_as_pdf_outlined,
                     color: Color(0xFFB3261E),
                   ),
                   label: const Text('Ekspor PDF'),
@@ -571,7 +571,7 @@ class _ReportScreenState extends State<ReportScreen> {
                           details: !compact,
                         ),
                   icon: const Icon(
-                    Icons.table_chart_rounded,
+                    Icons.table_chart_outlined,
                     color: Color(0xFF177846),
                   ),
                   label: const Text('Ekspor Excel'),
@@ -583,7 +583,7 @@ class _ReportScreenState extends State<ReportScreen> {
           const SizedBox(height: 10),
           if (records.isEmpty)
             EmptyState(
-              icon: Icons.inbox_rounded,
+              icon: Icons.inbox_outlined,
               title: widget.student
                   ? 'Belum ada riwayat kehadiran.'
                   : 'Belum ada catatan kehadiran.',
@@ -692,12 +692,12 @@ class _ReportScreenState extends State<ReportScreen> {
                 for (final entry in periods.entries.skip(_page * 20).take(20))
                   Card(
                     child: ListTile(
-                      leading: const IconBadge(Icons.event_rounded),
+                      leading: const IconSlot(Icons.event_outlined),
                       title: Text(entry.key),
                       subtitle: Text(
                         '${entry.value.length} sesi · H/T/I/S/A ${_counts(entry.value.expand((session) => session).toList())}',
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Icon(Icons.chevron_right_outlined),
                       onTap: () => _periodSheet(entry.key, entry.value),
                     ),
                   ),
@@ -711,7 +711,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       subtitle: Text(
                         '${list.first['kelas']} · ${list.first['guru']} · H/T/I/S/A ${_counts(list)}',
                       ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: const Icon(Icons.chevron_right_outlined),
                       onTap: () => _session(valueOf(list.first, 'id_sesi')),
                     ),
                   ),
@@ -844,7 +844,7 @@ class _ReportTotals extends StatelessWidget {
                   child: MergeSemantics(
                     child: Column(
                       children: [
-                        IconBadge(status.icon, color: status.color, size: 32),
+                        IconSlot(status.icon, color: status.color, size: 32),
                         const SizedBox(height: 6),
                         CountUp(
                           '${countOf(records, {status})}',

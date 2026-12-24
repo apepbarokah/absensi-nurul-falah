@@ -34,11 +34,11 @@ class MonitorScreen extends StatefulWidget {
 
 class _MonitorScreenState extends State<MonitorScreen> {
   static const _statuses = {
-    'kosong': ('Tanpa absensi', Icons.error_outline_rounded),
-    'belum_dibuka': ('Belum dibuka', Icons.hourglass_empty_rounded),
-    'berjalan': ('Berlangsung', Icons.play_circle_outline_rounded),
-    'selesai': ('Selesai', Icons.check_circle_outline_rounded),
-    'nanti': ('Belum mulai', Icons.schedule_rounded),
+    'kosong': ('Tanpa absensi', Icons.error_outlined),
+    'belum_dibuka': ('Belum dibuka', Icons.hourglass_empty_outlined),
+    'berjalan': ('Berlangsung', Icons.play_circle_outlined),
+    'selesai': ('Selesai', Icons.check_circle_outlined),
+    'nanti': ('Belum mulai', Icons.schedule_outlined),
   };
   DateTime _date = toWib();
   String _filter = '';
@@ -83,7 +83,7 @@ class _MonitorScreenState extends State<MonitorScreen> {
         IconButton(
           tooltip: 'Muat ulang',
           onPressed: _refresh,
-          icon: const Icon(Icons.refresh_rounded),
+          icon: const Icon(Icons.refresh_outlined),
         ),
       ],
     ),
@@ -108,7 +108,7 @@ class _MonitorScreenState extends State<MonitorScreen> {
                 children: [
                   OutlinedButton.icon(
                     onPressed: _pick,
-                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
                     label: Text(longDate(_date)),
                   ),
                   const SizedBox(height: 12),
@@ -147,7 +147,7 @@ class _MonitorScreenState extends State<MonitorScreen> {
                     ),
                   if (shown.isEmpty)
                     const EmptyState(
-                      icon: Icons.event_note_rounded,
+                      icon: Icons.event_note_outlined,
                       title: 'Tidak ada pelajaran untuk pilihan ini.',
                     ),
                 ],
@@ -155,7 +155,7 @@ class _MonitorScreenState extends State<MonitorScreen> {
             }
             final row = shown[index - 1];
             final (label, icon) =
-                _statuses[row['status']] ?? ('', Icons.schedule_rounded);
+                _statuses[row['status']] ?? ('', Icons.schedule_outlined);
             final missed = row['status'] == 'kosong';
             return Card(
               child: ListTile(

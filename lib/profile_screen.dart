@@ -114,12 +114,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   showAppSnackbar(context, 'Kata sandi berhasil diganti.');
                 }
               },
-              icon: const Icon(Icons.lock_reset_rounded),
+              icon: const Icon(Icons.lock_reset_outlined),
               label: const Text('Ganti kata sandi'),
             ),
             TextButton.icon(
               onPressed: _signingOut ? null : _signOut,
-              icon: const Icon(Icons.logout_rounded),
+              icon: const Icon(Icons.logout_outlined),
               label: const Text('Keluar'),
             ),
           ],

@@ -187,7 +187,7 @@ void main() {
     await _show(tester, GateScreen(api: api, admin: false), 800);
     expect(find.text('Alya Putri'), findsOneWidget);
     expect(find.text('Atur jam'), findsNothing);
-    expect(find.byIcon(Icons.edit_rounded), findsNothing);
+    expect(find.byIcon(Icons.edit_outlined), findsNothing);
     expect(api.calls.any((call) => call.$1 == 'tokenGerbang'), isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -301,7 +301,7 @@ void main() {
     await _show(tester, HolidayScreen(api: _FakeApi()), 360);
     await tester.tap(find.text('Tambah libur'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.calendar_today_rounded));
+    await tester.tap(find.byIcon(Icons.calendar_today_outlined));
     await tester.pumpAndSettle();
     final now = toWib();
     expect(find.text('${months[now.month - 1]} ${now.year}'), findsWidgets);

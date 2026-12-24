@@ -48,6 +48,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Lainnya'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Kosongkan jadwal'));
     await tester.pumpAndSettle();
     expect(find.text('Hapus 2 jadwal semua kelas?'), findsOneWidget);
@@ -55,6 +57,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.deleted, isEmpty);
 
+    await tester.tap(find.text('Lainnya'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Kosongkan jadwal'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hapus 2 jadwal'));

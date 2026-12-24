@@ -102,7 +102,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Username',
                     hintText: 'Masukkan ID atau email',
-                    prefixIcon: Icon(Icons.alternate_email_rounded),
+                    prefixIcon: Icon(Icons.alternate_email_outlined),
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Masukkan username.'
@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   onFieldSubmitted: (_) => _submit(),
                   decoration: InputDecoration(
                     labelText: 'Kata sandi',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    prefixIcon: const Icon(Icons.lock_outlined),
                     suffixIcon: IconButton(
                       tooltip: _hide
                           ? 'Lihat kata sandi'
@@ -124,8 +124,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       onPressed: () => setState(() => _hide = !_hide),
                       icon: Icon(
                         _hide
-                            ? Icons.visibility_rounded
-                            : Icons.visibility_off_rounded,
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                       ),
                     ),
                   ),
@@ -171,7 +171,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             children: [
                               Text('Masuk'),
                               SizedBox(width: 8),
-                              Icon(Icons.login_rounded, size: 18),
+                              Icon(Icons.login_outlined, size: 18),
                             ],
                           ),
                   ),

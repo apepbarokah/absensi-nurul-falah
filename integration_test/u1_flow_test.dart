@@ -130,7 +130,7 @@ void main() {
         await tester.tap(find.text('Data Master'));
         await waitFor(tester, find.text('Mata Pelajaran'));
         router().go('/admin/data-master/jadwal');
-        await waitFor(tester, find.text('Lihat kisi mingguan'));
+        await waitFor(tester, find.text('Per hari'));
         tester.view.physicalSize = const Size(360, 768);
         await tester.pumpAndSettle();
 

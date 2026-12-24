@@ -254,7 +254,7 @@ class _PromotionScreenState extends State<PromotionScreen> {
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _pickStaying(room),
-                icon: const Icon(Icons.people_outline_rounded),
+                icon: const Icon(Icons.people_outlined),
                 label: Text(
                   staying == 0
                       ? 'Semua siswa ikut. Ubah'
@@ -282,7 +282,7 @@ class _PromotionScreenState extends State<PromotionScreen> {
           ];
           if (filled.isEmpty) {
             return const EmptyState(
-              icon: Icons.school_rounded,
+              icon: Icons.school_outlined,
               title: 'Belum ada siswa aktif.',
               detail: 'Tambah siswa di Data Master.',
             );

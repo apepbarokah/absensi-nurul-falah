@@ -128,13 +128,20 @@ class _BackupCardState extends State<BackupCard> {
 
   @override
   Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
     child: ListTile(
-      title: const Text('Unduh cadangan data'),
+      minTileHeight: 64,
+      leading: const Icon(Icons.cloud_download_outlined),
+      title: const Text(
+        'Unduh cadangan data',
+        style: TextStyle(fontWeight: FontWeight.w700),
+      ),
       subtitle: Text(
         _progress ?? 'Berisi data pribadi siswa. Kata sandi dan berkas lampiran tidak ikut.',
+        style: const TextStyle(fontSize: 12),
       ),
       trailing: _progress == null
-          ? const Icon(Icons.download_rounded)
+          ? const Icon(Icons.download_outlined)
           : const SizedBox.square(
               dimension: 24,
               child: CircularProgressIndicator(strokeWidth: 2),

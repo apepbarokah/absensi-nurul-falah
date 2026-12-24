@@ -4,11 +4,11 @@ import '../app_theme.dart';
 import 'motion.dart';
 
 enum AttendanceStatus {
-  hadir('Hadir', Color(0xFF2E7D32), Icons.check_circle_rounded),
-  terlambat('Terlambat', Color(0xFFF9A825), Icons.schedule_rounded),
-  izin('Izin', Color(0xFF4FC3F7), Icons.assignment_late_rounded),
-  sakit('Sakit', Color(0xFF7E57C2), Icons.healing_rounded),
-  alpa('Alpa', Color(0xFFD32F2F), Icons.cancel_rounded);
+  hadir('Hadir', Color(0xFF2E7D32), Icons.check_circle_outlined),
+  terlambat('Terlambat', Color(0xFFF9A825), Icons.schedule_outlined),
+  izin('Izin', Color(0xFF4FC3F7), Icons.description_outlined),
+  sakit('Sakit', Color(0xFF7E57C2), Icons.medical_services_outlined),
+  alpa('Alpa', Color(0xFFD32F2F), Icons.cancel_outlined);
 
   const AttendanceStatus(this.label, this.color, this.icon);
   final String label;
@@ -50,7 +50,7 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ink = accent ?? theme.colorScheme.primary;
+    final ink = accent ?? Brand.muted;
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -61,7 +61,7 @@ class StatCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  IconBadge(icon, color: ink),
+                  IconSlot(icon, color: ink),
                   const SizedBox(width: 10),
                   Flexible(
                     child: CountUp(value, style: theme.textTheme.headlineSmall),
@@ -81,28 +81,22 @@ class StatCard extends StatelessWidget {
   }
 }
 
-/// Ikon dalam kotak berwarna muda, sama ukurannya di seluruh aplikasi.
-class IconBadge extends StatelessWidget {
-  const IconBadge(
+/// Ikon garis satu warna tanpa latar, dalam ruang yang sama lebarnya.
+class IconSlot extends StatelessWidget {
+  const IconSlot(
     this.icon, {
     super.key,
-    this.color = Brand.blue,
-    this.size = 40,
+    this.color = Brand.ink,
+    this.size = 32,
   });
   final IconData icon;
   final Color color;
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(size * .32),
-    ),
-    child: Icon(icon, size: size * .55, color: color),
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: Icon(icon, size: size * .75, color: color),
   );
 }
 
@@ -139,7 +133,8 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          leading ?? FadeSlideIn(child: IconBadge(icon, size: 72)),
+          leading ??
+              FadeSlideIn(child: IconSlot(icon, size: 56, color: Brand.muted)),
           const SizedBox(height: 16),
           Text(
             title,
@@ -164,7 +159,7 @@ class ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => EmptyState(
-    icon: Icons.error_outline_rounded,
+    icon: Icons.error_outlined,
     title: message,
     action: FilledButton(onPressed: onRetry, child: const Text('Coba lagi')),
   );
@@ -221,7 +216,7 @@ class _SkeletonListState extends State<SkeletonList>
             padding: const EdgeInsets.all(18),
             child: Row(
               children: [
-                const IconBadge(Icons.circle_rounded, color: Brand.line),
+                const IconSlot(Icons.circle_outlined, color: Brand.line),
                 const SizedBox(width: 14),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

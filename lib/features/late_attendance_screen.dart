@@ -49,7 +49,7 @@ class _MissedLessonsScreenState extends State<MissedLessonsScreen> {
         final lessons = rows({'rows': data['terlewat']});
         if (lessons.isEmpty) {
           return const EmptyState(
-            icon: Icons.check_circle_outline_rounded,
+            icon: Icons.check_circle_outlined,
             title: 'Tidak ada absensi yang terlewat.',
           );
         }
@@ -69,7 +69,7 @@ class _MissedLessonsScreenState extends State<MissedLessonsScreen> {
                   subtitle: Text(
                     '${longDate(DateTime.parse(valueOf(row, 'tanggal')))} \u00b7 ${lessonTime(row)}',
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: const Icon(Icons.chevron_right_outlined),
                   onTap: () async {
                     if (await openLateAttendance(context, widget.api, row) &&
                         mounted) {
@@ -269,7 +269,7 @@ class _LateAttendanceScreenState extends State<LateAttendanceScreen> {
           final students = rows(data);
           if (students.isEmpty) {
             return const EmptyState(
-              icon: Icons.people_outline_rounded,
+              icon: Icons.people_outlined,
               title: 'Kelas ini belum punya siswa aktif.',
             );
           }
@@ -310,7 +310,7 @@ class _LateAttendanceScreenState extends State<LateAttendanceScreen> {
                                   }
                                   _changed = true;
                                 }),
-                          icon: const Icon(Icons.done_all_rounded),
+                          icon: const Icon(Icons.done_all_outlined),
                           label: const Text('Tandai sisanya Hadir'),
                         ),
                         const SizedBox(height: 12),

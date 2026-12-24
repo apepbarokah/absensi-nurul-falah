@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/segment_tabs.dart';
 import '../core/widgets/motion.dart';
 import '../core/widgets/responsive_data.dart';
 import 'account_batch_screen.dart';
@@ -110,10 +112,14 @@ class MasterScreen extends StatefulWidget {
     required this.api,
     required this.kind,
     this.initialQuery = '',
+    this.onSwitch,
   });
   final SchoolApi api;
   final String kind;
   final String initialQuery;
+
+  /// Berpindah ke jenis data lain tanpa kembali ke menu.
+  final ValueChanged<String>? onSwitch;
   @override
   State<MasterScreen> createState() => _MasterScreenState();
 }
@@ -256,7 +262,7 @@ class _MasterScreenState extends State<MasterScreen> {
   late String _query = widget.initialQuery;
   String _class = '';
   String _state = 'aktif';
-  bool _grid = false;
+  late bool _grid = widget.kind == 'jadwal';
   int? _gridDay;
   bool _changing = false;
   int? _column;
@@ -299,6 +305,8 @@ class _MasterScreenState extends State<MasterScreen> {
       'kelas': _class,
       if (kind == 'siswa') 'status_siswa': _state,
       'cursor': _pages.lastOrNull,
+      // Tampilan per hari memerlukan semua jadwal sekaligus.
+      if (kind == 'jadwal' && _grid) 'ukuran': '500',
     });
   }
 
@@ -539,7 +547,8 @@ class _MasterScreenState extends State<MasterScreen> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final other in [1, 2, 3, 4, 5, 6, 0])
+          // Minggu hanya muncul bila ada jadwalnya.
+          for (final other in [1, 2, 3, 4, 5, 6, if (count(0) > 0) 0])
             ChoiceChip(
               label: Text('${weekdays[other]} ${count(other)}'),
               selected: day == other,
@@ -554,31 +563,260 @@ class _MasterScreenState extends State<MasterScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (lessons.isEmpty) const Text('Tidak ada jadwal pada hari ini.'),
-            for (final row in lessons)
-              Card(
-                child: ListTile(
-                  leading: const IconBadge(Icons.schedule_rounded),
-                  title: Text(
-                    '${row['jam_mulai']}–${row['jam_selesai']} · ${_value(row, 'id_mapel')}',
+            if (lessons.isNotEmpty)
+              _rows([
+                for (final row in lessons)
+                  ListTile(
+                    leading: SizedBox(
+                      width: 44,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              valueOf(row, 'jam_mulai'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              valueOf(row, 'jam_selesai'),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Brand.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    title: Text(_value(row, 'id_mapel'), style: _titleStyle),
+                    subtitle: Text(
+                      [
+                        _value(row, 'id_kelas'),
+                        _value(row, 'id_guru'),
+                        if (valueOf(row, 'tanggal_jadwal').isNotEmpty)
+                          valueOf(
+                            row,
+                            'tanggal_jadwal',
+                          ).split('-').reversed.join('/'),
+                      ].join(' · '),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: _actions(row),
+                    onTap: _changing ? null : () => _form(row),
                   ),
-                  subtitle: Text(
-                    [
-                      _value(row, 'id_kelas'),
-                      _value(row, 'id_guru'),
-                      if (valueOf(row, 'tanggal_jadwal').isNotEmpty)
-                        valueOf(
-                          row,
-                          'tanggal_jadwal',
-                        ).split('-').reversed.join('/'),
-                    ].join(' · '),
-                  ),
-                  trailing: _actions(row),
-                ),
-              ),
+              ]),
           ],
         ),
       ),
     ];
+  }
+
+  static const _titleStyle = TextStyle(fontWeight: FontWeight.w700);
+
+  /// Baris-baris dalam satu kartu, dipisah garis tipis.
+  Widget _rows(List<Widget> items) => Card(
+    margin: const EdgeInsets.only(bottom: 10),
+    child: Column(
+      children: [
+        for (final (index, item) in items.indexed) ...[
+          if (index > 0) const Divider(height: 1, indent: 72),
+          item,
+        ],
+      ],
+    ),
+  );
+
+  String _title(RowData row) => _value(row, switch (kind) {
+    'jadwal' => 'id_mapel',
+    'users' => 'nama',
+    _ => names[kind]!,
+  });
+
+  /// Keterangan singkat di bawah nama. Isian kosong tidak ditampilkan.
+  String _summary(RowData row) {
+    String labelled(String label, String key) =>
+        valueOf(row, key).isEmpty ? '' : '$label ${_value(row, key)}';
+    String plain(String key) =>
+        valueOf(row, key).isEmpty ? '' : _value(row, key);
+    final account = valueOf(row, 'status_akun');
+    return [
+      ...switch (kind) {
+        'siswa' => [
+          plain('id_kelas'),
+          labelled('NISN', 'nisn'),
+          if (account.isNotEmpty && account.toLowerCase() != 'aktif')
+            'Akun ${account.toLowerCase()}',
+        ],
+        'guru' => [
+          plain('id_mapel_1'),
+          labelled('NIP', 'nip'),
+          labelled('Wali', 'wali_kelas_id_kelas'),
+        ],
+        'kelas' => [
+          labelled('Tingkat', 'tingkat'),
+          plain('jurusan'),
+          labelled('Wali:', 'wali'),
+          valueOf(row, 'jumlah_siswa').isEmpty
+              ? ''
+              : '${valueOf(row, 'jumlah_siswa')} siswa',
+        ],
+        'jadwal' => [
+          plain('hari'),
+          '${valueOf(row, 'jam_mulai')}–${valueOf(row, 'jam_selesai')}',
+          plain('id_kelas'),
+          plain('id_guru'),
+        ],
+        'users' => [
+          valueOf(row, 'username'),
+          plain('role'),
+          if (valueOf(row, 'status') == 'nonaktif') 'Nonaktif',
+        ],
+        _ => <String>[],
+      },
+    ].where((part) => part.isNotEmpty).join(' · ');
+  }
+
+  Widget _leading(RowData row) =>
+      const {'siswa', 'guru', 'users'}.contains(kind)
+      ? AvatarInisial(_title(row), radius: 20)
+      : SizedBox(
+          width: 40,
+          child: Icon(switch (kind) {
+            'kelas' => Icons.meeting_room_outlined,
+            'jadwal' => Icons.calendar_today_outlined,
+            _ => Icons.menu_book_outlined,
+          }),
+        );
+
+  /// Tindakan yang jarang dipakai, dikumpulkan dengan penjelasannya.
+  List<(IconData, String, String, VoidCallback)> get _more => [
+    if (const {'siswa', 'guru', 'jadwal'}.contains(kind))
+      (
+        Icons.upload_file_outlined,
+        'Impor Excel',
+        'Tambah banyak data sekaligus',
+        _import,
+      ),
+    if (kind == 'siswa' || kind == 'guru')
+      (
+        Icons.description_outlined,
+        'Unduh template',
+        'Berkas Excel kosong untuk diisi lalu diimpor',
+        _template,
+      ),
+    if (kind == 'jadwal')
+      (
+        Icons.download_outlined,
+        'Unduh Excel',
+        'Simpan jadwal, ubah, lalu impor lagi',
+        _downloadSchedules,
+      ),
+    if (kind == 'siswa')
+      (
+        Icons.school_outlined,
+        'Naik kelas',
+        'Pindahkan atau luluskan siswa sekaligus',
+        _promote,
+      ),
+    if (kind == 'users')
+      (
+        Icons.group_add_outlined,
+        'Buat akun massal',
+        'Untuk siswa dan guru yang belum punya akun',
+        _createAccounts,
+      ),
+    if (kind == 'jadwal')
+      (
+        Icons.delete_sweep_outlined,
+        _class.isEmpty ? 'Kosongkan jadwal' : 'Kosongkan kelas ini',
+        'Untuk ganti semester. Riwayat absensi tetap ada',
+        _clearSchedules,
+      ),
+  ];
+
+  Future<void> _showMore() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    useSafeArea: true,
+    builder: (context) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+      children: [
+        for (final (icon, title, detail, action) in _more)
+          ListTile(
+            leading: Icon(
+              icon,
+              color: action == _clearSchedules
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+            ),
+            title: Text(title, style: _titleStyle),
+            subtitle: Text(detail),
+            onTap: () {
+              Navigator.pop(context);
+              action();
+            },
+          ),
+      ],
+    ),
+  );
+
+  static const _nouns = {
+    'siswa': 'siswa',
+    'guru': 'guru',
+    'kelas': 'kelas',
+    'mata_pelajaran': 'mata pelajaran',
+    'jadwal': 'jadwal',
+    'users': 'akun',
+  };
+
+  static const _sections = {
+    'siswa': ('siswa', 'Siswa'),
+    'guru': ('guru', 'Guru'),
+    'akun': ('users', 'Akun'),
+    'kelas': ('kelas', 'Kelas'),
+    'mata-pelajaran': ('mata_pelajaran', 'Mapel'),
+    'jadwal': ('jadwal', 'Jadwal'),
+  };
+
+  /// Dua baris sejajar: data orang di atas, data akademik di bawah.
+  Widget _switcher(ValueChanged<String> open) {
+    final entries = _sections.entries.toList();
+    return Column(
+      children: [
+        for (var start = 0; start < entries.length; start += 3)
+          Row(
+            children: [
+              for (final (index, entry)
+                  in entries.sublist(start, start + 3).indexed) ...[
+                if (index > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: SizedBox(
+                      width: double.infinity,
+                      child: Text(entry.value.$2, textAlign: TextAlign.center),
+                    ),
+                    showCheckmark: false,
+                    selected: entry.value.$1 == kind,
+                    selectedColor: Brand.ink,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: entry.value.$1 == kind ? Colors.white : Brand.ink,
+                    ),
+                    onSelected: (_) {
+                      if (entry.value.$1 != kind) open(entry.key);
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+      ],
+    );
   }
 
   Widget _actions(RowData row) => PopupMenuButton<String>(
@@ -639,134 +877,130 @@ class _MasterScreenState extends State<MasterScreen> {
               (_ascending ? 1 : -1),
         );
       }
+      final paged = _pages.isNotEmpty || result['next'] is String;
+      final filters = [
+        if (kind == 'siswa' || kind == 'jadwal')
+          DropdownButtonFormField<String>(
+            initialValue: _class,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Kelas'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Semua kelas')),
+              for (final entry in (_catalogs['kelas'] ?? {}).entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+            onChanged: (value) {
+              _class = value ?? '';
+              _first();
+            },
+          ),
+        if (kind == 'siswa')
+          DropdownButtonFormField<String>(
+            initialValue: _state,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Status'),
+            items: [
+              for (final entry in studentStates.entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+            onChanged: (value) {
+              _state = value ?? 'aktif';
+              _first();
+            },
+          ),
+      ];
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          FilterBar(
-            filters: [
-              SizedBox(
-                width: 220,
-                child: TextField(
-                  controller: _search,
-                  onSubmitted: (term) {
-                    _query = term;
-                    _first();
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Cari data',
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search_rounded),
-                      tooltip: 'Cari',
-                      onPressed: () {
-                        _query = _search.text;
-                        _first();
-                      },
+          if (widget.onSwitch case final open?) ...[
+            _switcher(open),
+            const SizedBox(height: 12),
+          ],
+          TextField(
+            controller: _search,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (term) {
+              _query = term;
+              _first();
+            },
+            decoration: InputDecoration(
+              labelText: 'Cari data',
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.search_outlined),
+                tooltip: 'Cari',
+                onPressed: () {
+                  _query = _search.text;
+                  _first();
+                },
+              ),
+            ),
+          ),
+          if (filters.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (final (index, filter) in filters.indexed) ...[
+                  if (index > 0) const SizedBox(width: 10),
+                  Expanded(child: filter),
+                ],
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
+                '${data.length} ${_nouns[kind]}${paged ? ' di halaman ini' : ''}',
+                style: const TextStyle(color: Brand.muted),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (_more.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: _changing ? null : _showMore,
+                      icon: const Icon(Icons.more_horiz_outlined),
+                      label: const Text('Lainnya'),
                     ),
+                  FilledButton.icon(
+                    onPressed: _changing ? null : _form,
+                    icon: const Icon(Icons.add_outlined),
+                    label: const Text('Tambah'),
                   ),
-                ),
+                ],
               ),
-              if (kind == 'siswa' || kind == 'jadwal')
-                SizedBox(
-                  width: 165,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _class,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Kelas'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Semua kelas'),
-                      ),
-                      for (final entry in (_catalogs['kelas'] ?? {}).entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      _class = value ?? '';
-                      _first();
-                    },
-                  ),
-                ),
-              if (kind == 'siswa')
-                SizedBox(
-                  width: 165,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _state,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Status'),
-                    items: [
-                      for (final entry in studentStates.entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      _state = value ?? 'aktif';
-                      _first();
-                    },
-                  ),
-                ),
-              FilledButton.icon(
-                onPressed: _changing ? null : _form,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Tambah'),
-              ),
-              if (kind == 'users')
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _createAccounts,
-                  icon: const Icon(Icons.group_add_rounded),
-                  label: const Text('Buat akun massal'),
-                ),
-              if (const {'siswa', 'guru', 'jadwal'}.contains(kind))
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _import,
-                  icon: const Icon(Icons.upload_file_rounded),
-                  label: const Text('Impor Excel'),
-                ),
-              if (kind == 'siswa')
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _promote,
-                  icon: const Icon(Icons.school_rounded),
-                  label: const Text('Naik kelas'),
-                ),
-              if (kind == 'siswa' || kind == 'guru')
-                TextButton(
-                  onPressed: _template,
-                  child: const Text('Unduh template'),
-                ),
-              if (kind == 'jadwal')
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _downloadSchedules,
-                  icon: const Icon(Icons.download_rounded),
-                  label: const Text('Unduh Excel'),
-                ),
-              if (kind == 'jadwal')
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _clearSchedules,
-                  icon: const Icon(Icons.delete_sweep_rounded),
-                  label: Text(
-                    _class.isEmpty ? 'Kosongkan jadwal' : 'Kosongkan kelas ini',
-                  ),
-                ),
-              if (kind == 'jadwal')
-                TextButton(
-                  onPressed: () => setState(() => _grid = !_grid),
-                  child: Text(_grid ? 'Lihat tabel' : 'Lihat kisi mingguan'),
-                ),
             ],
           ),
-          const SizedBox(height: 16),
+          if (kind == 'jadwal') ...[
+            const SizedBox(height: 12),
+            SegmentTabs(
+              labels: const ['Per hari', 'Daftar'],
+              selected: _grid ? 0 : 1,
+              onChanged: (index) {
+                _grid = index == 0;
+                _first();
+              },
+            ),
+          ],
+          const SizedBox(height: 12),
           if (data.isEmpty)
             const EmptyState(
-              icon: Icons.search_off_rounded,
+              icon: Icons.search_off_outlined,
               title: 'Tidak ada data.',
               detail: 'Ubah pencarian atau tambah data.',
             ),
-          if (_grid && kind == 'jadwal' && data.isNotEmpty) ..._week(data),
-          if (data.isNotEmpty || _pages.isNotEmpty || result['next'] is String)
+          if (_grid && data.isNotEmpty) ...[
+            ..._week(data),
+            if (result['next'] is String)
+              const Text(
+                'Hanya 500 jadwal pertama. Pilih satu kelas untuk melihat sisanya.',
+              ),
+          ],
+          if (!_grid && (data.isNotEmpty || paged))
             AppDataTable(
               sortColumnIndex: _column,
               sortAscending: _ascending,
@@ -781,42 +1015,37 @@ class _MasterScreenState extends State<MasterScreen> {
                   ),
                 const DataColumn(label: Text('Tindakan')),
               ],
-              rows: _grid
-                  ? []
-                  : [
-                      for (final row in data)
-                        DataRow(
-                          cells: [
-                            for (final key in fields)
-                              DataCell(Text(_value(row, key))),
-                            DataCell(_actions(row)),
-                          ],
-                        ),
+              rows: [
+                for (final row in data)
+                  DataRow(
+                    cells: [
+                      for (final key in fields)
+                        DataCell(Text(_value(row, key))),
+                      DataCell(_actions(row)),
                     ],
-              mobileCards: _grid
-                  ? []
-                  : [
-                      for (final row in data)
-                        Card(
-                          child: ListTile(
-                            title: Text(
-                              _value(
-                                row,
-                                fields.length > 1 ? fields[1] : fields.first,
+                  ),
+              ],
+              mobileCards: [
+                if (data.isNotEmpty)
+                  _rows([
+                    for (final row in data)
+                      ListTile(
+                        minTileHeight: 64,
+                        leading: _leading(row),
+                        title: Text(_title(row), style: _titleStyle),
+                        subtitle: _summary(row).isEmpty
+                            ? null
+                            : Text(
+                                _summary(row),
+                                style: const TextStyle(fontSize: 12),
                               ),
-                            ),
-                            subtitle: Text(
-                              fields
-                                  .map(
-                                    (key) =>
-                                        '${labelOf(key)} ${_value(row, key)}',
-                                  )
-                                  .join(' · '),
-                            ),
-                            trailing: _actions(row),
-                          ),
-                        ),
-                    ],
+                        trailing: _actions(row),
+                        onTap: _changing || kind == 'users'
+                            ? null
+                            : () => _form(row),
+                      ),
+                  ]),
+              ],
               onPrevious: _pages.isEmpty
                   ? null
                   : () {
@@ -948,7 +1177,7 @@ class _EditFormState extends State<_EditForm> {
                           });
                         }
                       },
-                icon: const Icon(Icons.calendar_today_rounded),
+                icon: const Icon(Icons.calendar_today_outlined),
                 label: Text(
                   date.isEmpty
                       ? 'Pilih tanggal'
@@ -959,7 +1188,7 @@ class _EditFormState extends State<_EditForm> {
             if (date.isNotEmpty)
               IconButton(
                 tooltip: 'Ulangi mingguan',
-                icon: const Icon(Icons.close_rounded),
+                icon: const Icon(Icons.close_outlined),
                 onPressed: _busy
                     ? null
                     : () => setState(() {
@@ -1003,7 +1232,7 @@ class _EditFormState extends State<_EditForm> {
                     _values[key] = time;
                     field.didChange(time);
                   },
-            icon: const Icon(Icons.schedule_rounded),
+            icon: const Icon(Icons.schedule_outlined),
             label: Text(
               field.value?.isNotEmpty == true
                   ? '${field.value} WIB'

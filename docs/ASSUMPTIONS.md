@@ -60,7 +60,8 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 - Pencarian di beranda hanya untuk admin, dan membuka Data Master > Siswa dengan kata yang diketik.
 - Font memakai bawaan Flutter.
 - Tidak ada panel lipat. Bagian halaman dipilih lewat tab yang bergeser, dan filter atau daftar tambahan dibuka di lembar bawah.
-- Ikon memakai gaya membulat dalam kotak berwarna muda. Menu bawah memakai garis luar saat tidak dipilih.
+- Ikon memakai gaya garis satu warna tanpa latar. Warna hanya untuk status kehadiran. Menu bawah memakai ikon penuh saat dipilih.
+- Data Master dikelompokkan: Orang, Akademik, Tahun ajaran baru, dan Cadangan. Di tiap daftar, tindakan yang jarang dipakai ada di **Lainnya**.
 - Grafik ada di `lib/features/charts.dart`: tren per tanggal, perbandingan kelas, dan cincin sebaran status.
 - Isi halaman memudar masuk, angka menghitung naik, grafik tumbuh, dan hasil pindai menampilkan tanda centang. Semua mati bila gerak dikurangi.
 Penyegaran visual memakai frame PNG ekspor Figma yang diberikan pengguna. Logo resmi dipakai di login, header, dan kop PDF. Peran login tetap diperoleh dari akun agar pilihan tampilan tidak mengubah hak akses.

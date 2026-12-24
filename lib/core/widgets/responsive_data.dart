@@ -25,13 +25,15 @@ class AppDataTable extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (MediaQuery.sizeOf(context).width >= 800)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columns: columns,
-            rows: rows,
-            sortColumnIndex: sortColumnIndex,
-            sortAscending: sortAscending,
+        Card(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: columns,
+              rows: rows,
+              sortColumnIndex: sortColumnIndex,
+              sortAscending: sortAscending,
+            ),
           ),
         )
       else
@@ -45,28 +47,6 @@ class AppDataTable extends StatelessWidget {
             TextButton(onPressed: onNext, child: const Text('Berikutnya')),
           ],
         ),
-    ],
-  );
-}
-
-class FilterBar extends StatelessWidget {
-  const FilterBar({
-    super.key,
-    required this.filters,
-    this.appliedFilters = const [],
-  });
-  final List<Widget> filters;
-  final List<Widget> appliedFilters;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Wrap(spacing: 12, runSpacing: 12, children: filters),
-      if (appliedFilters.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: appliedFilters),
-      ],
     ],
   );
 }

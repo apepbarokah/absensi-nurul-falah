@@ -274,7 +274,7 @@ class AttendanceCharts extends StatelessWidget {
   Widget build(BuildContext context) {
     if (records.isEmpty) {
       return const EmptyState(
-        icon: Icons.bar_chart_rounded,
+        icon: Icons.bar_chart_outlined,
         title: 'Belum ada data statistik.',
       );
     }

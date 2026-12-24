@@ -240,7 +240,7 @@ class SuccessMark extends StatelessWidget {
     child: const CircleAvatar(
       radius: 44,
       backgroundColor: Color(0xFF17714A),
-      child: Icon(Icons.check_rounded, size: 52, color: Colors.white),
+      child: Icon(Icons.check_outlined, size: 52, color: Colors.white),
     ),
   );
 }
