@@ -72,7 +72,10 @@ class SchoolApi {
       'bukaLampiran' => await _openAttachment(data),
       _ => await _send(name, data),
     };
-    return name == 'rekapAbsensi' ? {'rows': expandReport(result)} : result;
+    if (name != 'rekapAbsensi') return result;
+    return result['ringkas'] == null
+        ? {'rows': expandReport(result)}
+        : {'rows': result['ringkas'], 'ringkas': true};
   }
 
   StorageFileApi get _files => _client.storage.from('lampiran');

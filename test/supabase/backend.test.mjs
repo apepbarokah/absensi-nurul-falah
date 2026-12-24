@@ -260,6 +260,21 @@ try {
     assert.ok((await panggil('rekapAbsensi', admin, { status: ['izin'], kelas: 'uji' })).catatan.every((c) => c[2] === 'izin'));
     assert.equal(Object.keys((await panggil('rekapAbsensi', guru, { sesi_terakhir: true })).sesi).length, 1);
     await panggil('rekapAbsensi', admin, { dari: '2026-02-30' }, 'invalid-argument');
+    // Ringkasan per siswa harus sama dengan rincian, dengan cakupan yang sama.
+    for (const t of [admin, guru, guru2, kepsek, siswa]) {
+      const rinci = await panggil('rekapAbsensi', t);
+      const hitung = {};
+      for (const [sesi, w, st] of rinci.catatan) { const k = [rinci.sesi[sesi].id_kelas, w, st].join(); hitung[k] = (hitung[k] ?? 0) + 1; }
+      const { ringkas } = await panggil('rekapAbsensi', t, { ringkas: true });
+      assert.deepEqual(Object.fromEntries(ringkas.map((r) => [[r.id_kelas, r.id_siswa, r.status_absensi].join(), r.n])), hitung);
+    }
+    // Rapor satu siswa tetap dibatasi cakupan guru.
+    assert.ok((await panggil('rekapAbsensi', kepsek, { siswa: 'nara' })).catatan.every((c) => c[1] === 'nara'));
+    assert.equal((await panggil('rekapAbsensi', guru, { siswa: 'sari' })).catatan.length, 0);
+    assert.ok((await panggil('rekapAbsensi', siswa, { siswa: 'nara' })).catatan.every((c) => c[1] === 'uji'));
+    const tanda = await panggil('filterRekap', guru);
+    assert.equal(tanda.kepala_sekolah, 'Calon'); // Akun kepala sekolah terbaru, dibuat pada tes akun.
+    assert.equal(tanda.kelas.find((k) => k.id === 'uji').wali, 'Bu Rani');
     await panggil('daftarHadir', guru2, { id_sesi: 'contoh-a-' + hariIni }, 'permission-denied');
     assert.equal((await panggil('filterRekap', admin)).kelas.length, 6);
     assert.ok((await panggil('filterRekap', siswa)).kelas.every((k) => k.id === 'uji'));
@@ -389,6 +404,8 @@ try {
     assert.ok(bulan.catatan.length > 37000);
     await waktu('rekap semester satu kelas', 'rekapAbsensi', admin, { dari: mundur(130), kelas: 'uji' });
     await panggil('rekapAbsensi', admin, { dari: mundur(130) }, 'resource-exhausted');
+    const semester = await waktu('ringkasan siswa semester semua kelas', 'rekapAbsensi', admin, { dari: mundur(130), ringkas: true });
+    assert.ok(semester.ringkas.reduce((n, r) => n + r.n, 0) > 150000);
   });
   console.log('Semua tes backend lulus.');
 } finally {

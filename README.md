@@ -44,4 +44,4 @@ flutter test integration_test/lampiran_test.dart -d windows
 - `supabase/functions/kelola-akun`: membuat, mereset, dan menonaktifkan akun.
 - `test/supabase`: server demo, data contoh, dan tes backend.
 
-Versi Firebase lama tetap ada di cabang `main`.
+Versi Firebase lama ada di riwayat Git, commit `c487b9f`.

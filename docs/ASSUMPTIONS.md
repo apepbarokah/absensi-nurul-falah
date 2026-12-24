@@ -2,12 +2,13 @@
 
 ## Migrasi Supabase (Desember 2026)
 
-Versi Firebase lama, termasuk kode dan catatannya, ada di cabang `main`.
+Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c487b9f`.
 
 - Aplikasi tidak membaca atau menulis tabel langsung. Semua lewat fungsi SQL yang memeriksa peran, status akun, dan cakupan kelas.
 - Daftar hadir diperbarui tiap 5 detik. Status akun dan jumlah notifikasi diperiksa tiap 45 detik. Cara ini menghindari batas koneksi realtime paket gratis.
 - Notifikasi dalam aplikasi tetap ada. Push ke perangkat dilepas pada versi ini.
-- Beranda dihitung di database. Rekap rinci dibatasi 60.000 catatan per permintaan.
+- Beranda dihitung di database. Rekap rinci dibatasi 60.000 catatan per permintaan. Di atas itu, aplikasi menampilkan jumlah per siswa yang dihitung di database.
+- PDF rekap berisi jumlah dan persentase per siswa, satu bagian per kelas. Rincian per catatan ada di Excel. Kolom tanda tangan memakai nama wali kelas dan akun kepala sekolah aktif yang terbaru.
 - Sesi kedaluwarsa ditutup tiap 2 menit oleh `pg_cron`, dan saat daftar sesi dibuka.
 - Absensi pada sesi yang sudah ditutup dapat dikoreksi: admin kapan saja, guru pemilik sesi hingga 7 hari. Ini mengganti aturan PRD yang menolak semua perubahan setelah dikunci. Alasan wajib diisi, siswa diberi tahu bila status berubah, dan riwayatnya tersimpan di `private.koreksi_absensi`.
 - Daftar hadir sesi yang sudah ditutup memakai siswa yang tercatat saat itu, jadi tidak berubah ketika siswa pindah kelas.

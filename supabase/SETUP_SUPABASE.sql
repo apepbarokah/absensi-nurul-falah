@@ -927,7 +927,8 @@ begin
   select * into p from private.periode(data);
   if akun.role = 'guru' then g := private.guru_saya(akun.uid);
   elsif akun.role = 'siswa' then v_siswa := (private.siswa_saya(akun.uid)).id;
-  elsif akun.role = 'admin' then v_siswa := private.kunci(data, 'siswa', false); end if;
+  end if;
+  if akun.role <> 'siswa' then v_siswa := private.kunci(data, 'siswa', false); end if;
   if jsonb_typeof(data -> 'status') = 'array' and jsonb_array_length(data -> 'status') > 0 then
     select array_agg(value) into v_status from jsonb_array_elements_text(data -> 'status');
   end if;
@@ -936,6 +937,18 @@ begin
       and s.tanggal between p.dari and p.sampai and exists (select 1 from public.absensi where id_sesi = s.id)
       order by s.jam_dibuka desc limit 1;
     if v_terakhir is null then return '{"sesi":{},"siswa":{},"catatan":[]}'; end if;
+  end if;
+  -- Jumlah per siswa dihitung di database, jadi tidak terkena batas catatan.
+  if data ->> 'ringkas' = 'true' then
+    return jsonb_build_object('ringkas', coalesce((select jsonb_agg(x) from (
+      select a.id_siswa, w.nama_siswa as siswa, w.nisn, s.id_kelas, k.nama_kelas as kelas, a.status_absensi, count(*) as n
+      from public.sesi_absensi s join public.absensi a on a.id_sesi = s.id join public.siswa w on w.id = a.id_siswa
+        join public.kelas k on k.id = s.id_kelas
+      where s.tanggal between p.dari and p.sampai and (v_kelas is null or s.id_kelas = v_kelas)
+        and (v_mapel is null or s.id_mapel = v_mapel) and (v_siswa is null or a.id_siswa = v_siswa)
+        and (v_status is null or a.status_absensi = any(v_status))
+        and (akun.role <> 'guru' or s.id_guru = g.id or s.id_kelas = g.wali_kelas_id_kelas)
+      group by a.id_siswa, w.nama_siswa, w.nisn, s.id_kelas, k.nama_kelas, a.status_absensi) x), '[]'));
   end if;
   with c as materialized (
     select a.*, s.tanggal from public.sesi_absensi s join public.absensi a on a.id_sesi = s.id
@@ -987,7 +1000,11 @@ begin
   return (with j as (select id_kelas, id_mapel from public.jadwal
       where id_guru = g.id or id_kelas = g.wali_kelas_id_kelas or id_kelas = w.id_kelas)
     select jsonb_build_object(
-      'kelas', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nama', nama_kelas) order by nama_kelas)
+      -- Nama untuk kolom tanda tangan laporan.
+      'kepala_sekolah', case when akun.role <> 'siswa' then
+        (select nama from public.users where role = 'kepala_sekolah' and status = 'aktif' order by dibuat_pada desc limit 1) end,
+      'kelas', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nama', nama_kelas,
+          'wali', (select min(nama_guru) from public.guru where wali_kelas_id_kelas = kelas.id)) order by nama_kelas)
         from public.kelas where semua or id in (select id_kelas from j)), '[]'),
       'mapel', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nama', nama_mapel) order by nama_mapel)
         from public.mata_pelajaran where semua or id in (select id_mapel from j)), '[]')));

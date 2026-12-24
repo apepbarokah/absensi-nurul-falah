@@ -52,10 +52,43 @@ class _ReportScreenState extends State<ReportScreen> {
   };
   Future<RowData> _load() async {
     final data = await Future.wait([
-      widget.api.call('rekapAbsensi', _filters),
+      _records(),
       widget.api.call('filterRekap'),
     ]);
     return {...data.first, 'options': data.last};
+  }
+
+  /// Bila rincian terlalu besar, server mengirim jumlah per siswa saja.
+  Future<RowData> _records() async {
+    try {
+      return await widget.api.call('rekapAbsensi', _filters);
+    } on SchoolError catch (error) {
+      if (error.code != 'resource-exhausted' || widget.student) rethrow;
+      return widget.api.call('rekapAbsensi', {..._filters, 'ringkas': true});
+    }
+  }
+
+  ReportInfo _info(RowData options, {bool student = false}) {
+    String name(String key, String id) => valueOf(
+      rows({'rows': options[key]})
+          .firstWhere((row) => row['id'] == id, orElse: () => {}),
+      'nama',
+    );
+    return ReportInfo(
+      from: _from,
+      until: _until,
+      filters: [
+        if (_subject.isNotEmpty) name('mapel', _subject),
+        if (!student && _status.isNotEmpty)
+          'Status ${_status.map((status) => status.label).join(', ')}',
+      ].join(' · '),
+      partial: !student && _status.isNotEmpty,
+      principal: valueOf(options, 'kepala_sekolah'),
+      homeroom: {
+        for (final room in rows({'rows': options['kelas']}))
+          valueOf(room, 'id'): valueOf(room, 'wali'),
+      },
+    );
   }
 
   void _refresh() => setState(() {
@@ -94,19 +127,29 @@ class _ReportScreenState extends State<ReportScreen> {
 
   Future<void> _export(
     List<RowData> data,
-    String kind, {
+    String kind,
+    RowData options, {
     String? student,
+    bool details = true,
   }) async {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
       if (kind == 'pdf') {
-        final bytes = await createAttendancePdf(
-          data,
-          from: _from,
-          until: _until,
-          student: student,
-        );
+        // Rapor memuat semua status, apa pun filter yang dipilih di layar.
+        final bytes = student == null
+            ? await createAttendancePdf(data, _info(options))
+            : await createStudentPdf(
+                rows(
+                  await widget.api.call('rekapAbsensi', {
+                    ..._filters,
+                    'status': <String>[],
+                    'kelas': '',
+                    'siswa': student,
+                  }),
+                ).where((row) => row['id_siswa'] == student).toList(),
+                _info(options, student: true),
+              );
         if (!mounted) return;
         if (student == null) {
           await Printing.sharePdf(bytes: bytes, filename: 'rekap-$_from.pdf');
@@ -116,13 +159,25 @@ class _ReportScreenState extends State<ReportScreen> {
             MaterialPageRoute(
               builder: (context) => Scaffold(
                 appBar: AppBar(title: const Text('Pratinjau rapor')),
-                body: PdfPreview(build: (format) => bytes),
+                // Laporan selalu A4. Pilihan kertas bawaan juga butuh
+                // MaterialApp Flutter, sedangkan aplikasi memakai material_ui.
+                body: PdfPreview(
+                  build: (format) => bytes,
+                  canChangePageFormat: false,
+                  canChangeOrientation: false,
+                  canDebug: false,
+                  pdfFileName: 'rapor-$_from.pdf',
+                ),
               ),
             ),
           );
         }
       } else {
-        final bytes = createAttendanceExcel(data, from: _from, until: _until);
+        final bytes = createAttendanceExcel(
+          data,
+          _info(options),
+          details: details,
+        );
         if (!mounted) return;
         final anchor = context.findRenderObject() as RenderBox?;
         await SharePlus.instance.share(
@@ -204,7 +259,10 @@ class _ReportScreenState extends State<ReportScreen> {
     for (final row in data)
       _ReportRow(
         title: _reportDate(toWib(row['tanggal'])),
-        detail: "${valueOf(row, 'mapel')} · ${clockWib(row['jam_absen'])}",
+        detail: [
+          valueOf(row, 'mapel'),
+          if (arrivalClock(row) != '-') arrivalClock(row),
+        ].join(' · '),
         leading: const CircleAvatar(
           radius: 16,
           backgroundColor: Color(0xFFEFF4FF),
@@ -239,8 +297,14 @@ class _ReportScreenState extends State<ReportScreen> {
     future: _future,
     onRetry: _refresh,
     builder: (data) {
-      final records = rows(data)
-        ..sort((a, b) => (b['tanggal'] as num).compareTo(a['tanggal'] as num));
+      final compact = data['ringkas'] == true;
+      final records = rows(data);
+      if (!compact) {
+        records.sort(
+          (a, b) => (b['tanggal'] as num).compareTo(a['tanggal'] as num),
+        );
+      }
+      final tab = compact ? 0 : _tab;
       final options = Map<String, dynamic>.from(data['options'] as Map);
       final students = grouped(records, 'id_siswa').values
           .where(
@@ -266,7 +330,9 @@ class _ReportScreenState extends State<ReportScreen> {
           _ => byName,
         };
       });
-      final sessions = grouped(records, 'id_sesi').values.toList();
+      final sessions = compact
+          ? <List<RowData>>[]
+          : grouped(records, 'id_sesi').values.toList();
       final periods = <String, List<List<RowData>>>{};
       for (final session in sessions) {
         final date = toWib(session.first['tanggal']);
@@ -280,7 +346,7 @@ class _ReportScreenState extends State<ReportScreen> {
       }
       final shown = widget.student
           ? records.length
-          : (_tab == 0
+          : (tab == 0
                 ? students.length
                 : _grouping == 'Per sesi'
                 ? sessions.length
@@ -409,14 +475,19 @@ class _ReportScreenState extends State<ReportScreen> {
                     FilledButton.icon(
                       onPressed: _exporting
                           ? null
-                          : () => _export(records, 'pdf'),
+                          : () => _export(records, 'pdf', options),
                       icon: const Icon(Icons.picture_as_pdf_outlined),
                       label: const Text('Ekspor PDF'),
                     ),
                     FilledButton.icon(
                       onPressed: _exporting
                           ? null
-                          : () => _export(records, 'excel'),
+                          : () => _export(
+                              records,
+                              'excel',
+                              options,
+                              details: !compact,
+                            ),
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF177846),
                         foregroundColor: Colors.white,
@@ -463,26 +534,31 @@ class _ReportScreenState extends State<ReportScreen> {
               const SizedBox(height: 12),
               ..._cards(records.skip(_page * 20).take(20).toList()),
             ] else ...[
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final (index, label) in [
-                    'Per siswa',
-                    'Per sesi',
-                    'Statistik',
-                  ].indexed)
-                    ChoiceChip(
-                      label: Text(label),
-                      selected: _tab == index,
-                      onSelected: (_) => setState(() {
-                        _tab = index;
-                        _page = 0;
-                      }),
-                    ),
-                ],
-              ),
+              if (compact)
+                const Text(
+                  'Data periode ini besar, jadi hanya ringkasan per siswa yang ditampilkan. Pilih satu kelas untuk melihat sesi dan statistik.',
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (index, label) in [
+                      'Per siswa',
+                      'Per sesi',
+                      'Statistik',
+                    ].indexed)
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: tab == index,
+                        onSelected: (_) => setState(() {
+                          _tab = index;
+                          _page = 0;
+                        }),
+                      ),
+                  ],
+                ),
               const SizedBox(height: 12),
-              if (_tab == 0) ...[
+              if (tab == 0) ...[
                 _ReportTotals(records: records),
                 const SizedBox(height: 12),
                 if (students.isEmpty) const Text('Nama siswa tidak ditemukan.'),
@@ -497,7 +573,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       valueOf(list.first, 'siswa'),
                       radius: 16,
                     ),
-                    trailing: list.length == 1
+                    trailing: countOf(list) == 1
                         ? _ReportBadge(
                             status: parseStatus(list.first['status_absensi']),
                           )
@@ -530,7 +606,8 @@ class _ReportScreenState extends State<ReportScreen> {
                                     _export(
                                       list,
                                       'pdf',
-                                      student: valueOf(list.first, 'siswa'),
+                                      options,
+                                      student: valueOf(list.first, 'id_siswa'),
                                     );
                                   },
                             child: const Text('Pratinjau rapor'),
@@ -540,7 +617,7 @@ class _ReportScreenState extends State<ReportScreen> {
                     ),
                   ),
               ],
-              if (_tab == 1 && widget.account.role == AppRole.admin)
+              if (tab == 1 && widget.account.role == AppRole.admin)
                 Wrap(
                   spacing: 8,
                   children: [
@@ -560,7 +637,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ),
                   ],
                 ),
-              if (_tab == 1 && _grouping != 'Per sesi')
+              if (tab == 1 && _grouping != 'Per sesi')
                 for (final entry in periods.entries.skip(_page * 20).take(20))
                   Card(
                     child: ExpansionTile(
@@ -583,7 +660,7 @@ class _ReportScreenState extends State<ReportScreen> {
                       ],
                     ),
                   ),
-              if (_tab == 1 && _grouping == 'Per sesi')
+              if (tab == 1 && _grouping == 'Per sesi')
                 for (final list in sessions.skip(_page * 20).take(20))
                   Card(
                     child: ListTile(
@@ -597,9 +674,9 @@ class _ReportScreenState extends State<ReportScreen> {
                       onTap: () => _session(valueOf(list.first, 'id_sesi')),
                     ),
                   ),
-              if (_tab == 2) AttendanceCharts(records: records),
+              if (tab == 2) AttendanceCharts(records: records),
             ],
-            if ((widget.student || _tab != 2) && shown > 20)
+            if ((widget.student || tab != 2) && shown > 20)
               Wrap(
                 alignment: WrapAlignment.end,
                 children: [
@@ -721,9 +798,9 @@ class _ReportTotals extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final counts = <String, int>{};
-    for (final record in records) {
-      final status = valueOf(record, 'status_absensi');
-      counts.update(status, (count) => count + 1, ifAbsent: () => 1);
+    for (final status in AttendanceStatus.values) {
+      final count = countOf(records, {status});
+      if (count > 0) counts[status.name] = count;
     }
     final statuses = AttendanceStatus.values
         .where(
