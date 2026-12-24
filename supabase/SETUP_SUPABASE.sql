@@ -45,6 +45,9 @@ create table if not exists public.siswa (
   nama_ortu text,
   no_hp_ortu text
 );
+-- Siswa lulus atau keluar tidak ikut absensi baru, tetapi riwayatnya tetap ada.
+alter table public.siswa add column if not exists status_siswa text not null default 'aktif'
+  check (status_siswa in ('aktif','lulus','keluar'));
 create table if not exists public.guru (
   id text primary key default gen_random_uuid()::text,
   uid uuid unique references public.users(uid) on delete set null,
@@ -231,6 +234,17 @@ begin
   return hasil;
 end $$;
 
+-- Untuk memindai QR. Siswa lulus atau keluar hanya dapat melihat riwayat.
+create or replace function private.siswa_aktif(p_uid uuid) returns public.siswa
+language plpgsql stable security definer set search_path = public, private, pg_temp as $$
+declare hasil public.siswa := private.siswa_saya(p_uid);
+begin
+  if hasil.status_siswa <> 'aktif' then
+    perform private.gagal('permission-denied', 'Anda tercatat sudah ' || hasil.status_siswa || '. Hubungi admin bila ini keliru.');
+  end if;
+  return hasil;
+end $$;
+
 create or replace function private.guru_saya(p_uid uuid) returns public.guru
 language plpgsql stable security definer set search_path = public, private, pg_temp as $$
 declare hasil public.guru;
@@ -278,7 +292,7 @@ begin
   with baru as (
     insert into public.absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, dikunci)
     select p_id || '_' || s.id, p_id, s.id, 'alpa', 'sistem', true
-    from public.siswa s where s.id_kelas = sesi.id_kelas
+    from public.siswa s where s.id_kelas = sesi.id_kelas and s.status_siswa = 'aktif'
     on conflict (id_sesi, id_siswa) do nothing returning id_siswa
   ), kabar as (
     insert into public.notifikasi(uid_penerima, judul, isi)
@@ -373,7 +387,7 @@ language plpgsql stable security definer set search_path = public, private, pg_t
 declare
   jenis text := data ->> 'jenis';
   cari text := lower(coalesce(private.teks(data, 'cari', 'Pencarian', false), ''));
-  kelas_id text := private.kunci(data, 'kelas', false);
+  kelas_id text := private.kunci(data, 'kelas', false); v_status text := coalesce(data ->> 'status_siswa', 'aktif');
   mulai integer := 0; ukuran integer := 30; kolom text[]; urut text; hasil jsonb; total integer;
 begin
   perform private.masuk('admin');
@@ -393,7 +407,7 @@ begin
   execute format($q$
     with isi as (
       select to_jsonb(t) %s as baris, row_number() over (order by t.%s, %s) as n
-      from public.%I t where ($1 is null or %s)
+      from public.%I t where ($1 is null or %s) and %s
     ), cocok as (
       select baris, row_number() over (order by n) as n from isi
       where $2 = '' or exists (select 1 from jsonb_each_text(baris) e where e.key = any($3) and strpos(lower(e.value), $2) > 0)
@@ -404,7 +418,7 @@ begin
         (select u.status from public.users u where u.uid = t.uid), 'Belum terhubung'))$x$
       when 'kelas' then $x$ || jsonb_build_object(
         'wali', coalesce((select min(g.nama_guru) from public.guru g where g.wali_kelas_id_kelas = t.id), '—'),
-        'jumlah_siswa', (select count(*) from public.siswa s where s.id_kelas = t.id))$x$
+        'jumlah_siswa', (select count(*) from public.siswa s where s.id_kelas = t.id and s.status_siswa = 'aktif'))$x$
       when 'jadwal' then $x$ || jsonb_build_object(
         'kelas', (select k.nama_kelas from public.kelas k where k.id = t.id_kelas),
         'guru', (select g.nama_guru from public.guru g where g.id = t.id_guru),
@@ -412,8 +426,9 @@ begin
       when 'users' then $x$ || jsonb_build_object('id', t.uid)$x$
       else '' end,
     urut, case when jenis = 'users' then 't.uid' else 't.id' end, jenis,
-    case when jenis in ('siswa','jadwal') then 't.id_kelas = $1' else 'true' end)
-  into total, hasil using kelas_id, cari, kolom, mulai, ukuran;
+    case when jenis in ('siswa','jadwal') then 't.id_kelas = $1' else 'true' end,
+    case when jenis = 'siswa' then $x$($6 = 'semua' or t.status_siswa = $6)$x$ else 'true' end)
+  into total, hasil using kelas_id, cari, kolom, mulai, ukuran, v_status;
   return jsonb_build_object('rows', hasil,
     'next', case when total > mulai + ukuran then (mulai + ukuran)::text end);
 end $$;
@@ -542,7 +557,64 @@ begin
   return '{"ok":true}';
 exception when foreign_key_violation then
   get stacked diagnostics pemakai = table_name;
-  perform private.gagal('failed-precondition', 'Data masih dipakai oleh ' || replace(pemakai, '_', ' ') || '.');
+  perform private.gagal('failed-precondition', case when jenis = 'siswa' then
+    'Siswa ini punya riwayat absensi. Tandai lulus atau keluar, jangan dihapus.'
+    else 'Data masih dipakai oleh ' || replace(pemakai, '_', ' ') || '.' end);
+end $$;
+
+create or replace function public."statusSiswa"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare v_status text := data ->> 'status';
+begin
+  perform private.masuk('admin');
+  if v_status is null or v_status not in ('aktif','lulus','keluar') then
+    perform private.gagal('invalid-argument', 'Pilih status siswa.');
+  end if;
+  update public.siswa set status_siswa = v_status where id = private.kunci(data, 'id');
+  if not found then perform private.gagal('not-found', 'Data sudah tidak tersedia.'); end if;
+  return '{"ok":true}';
+end $$;
+
+-- pindah: [{dari, ke, siswa: [id]}] atau [{dari, lulus: true, siswa: [id]}].
+-- Semua kelas diproses dalam satu transaksi. Kelas asal ikut diperiksa,
+-- jadi kiriman ulang ditolak dan siswa tidak naik dua kali.
+create or replace function public."naikKelas"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare p jsonb; v_dari text; v_ke text; v_lulus boolean; v_siswa text[]; semua text[] := '{}'; jumlah integer; naik integer := 0; lulus integer := 0;
+begin
+  perform private.masuk('admin');
+  if coalesce(jsonb_typeof(data -> 'pindah'), '') <> 'array' or jsonb_array_length(data -> 'pindah') not between 1 and 100 then
+    perform private.gagal('invalid-argument', 'Pilih kelas yang akan diproses.');
+  end if;
+  perform pg_advisory_xact_lock(hashtext('sia_naik_kelas'));
+  for p in select value from jsonb_array_elements(data -> 'pindah') loop
+    v_dari := private.kunci(p, 'dari'); v_lulus := coalesce(p ->> 'lulus' = 'true', false);
+    v_ke := private.kunci(p, 'ke', v_lulus is false);
+    if v_ke = v_dari then perform private.gagal('invalid-argument', 'Kelas tujuan harus berbeda.'); end if;
+    if not v_lulus and not exists (select 1 from public.kelas where id = v_ke) then
+      perform private.gagal('invalid-argument', 'Kelas tujuan sudah tidak tersedia. Muat ulang halaman.');
+    end if;
+    if coalesce(jsonb_typeof(p -> 'siswa'), '') <> 'array' or jsonb_array_length(p -> 'siswa') not between 1 and 1000 then
+      perform private.gagal('invalid-argument', 'Pilih siswa yang akan diproses.');
+    end if;
+    if exists (select 1 from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now()
+        and (id_kelas = v_dari or (not v_lulus and id_kelas = v_ke))) then
+      perform private.gagal('failed-precondition', 'Masih ada sesi absensi berjalan. Tunggu hingga sesi ditutup.');
+    end if;
+    select array_agg(distinct value) into v_siswa from jsonb_array_elements_text(p -> 'siswa');
+    -- Siswa yang baru dipindah tidak boleh terbawa lagi oleh kelas berikutnya.
+    if semua && v_siswa then perform private.gagal('invalid-argument', 'Ada siswa yang dipilih di dua kelas.'); end if;
+    semua := semua || v_siswa;
+    update public.siswa set id_kelas = case when v_lulus then id_kelas else v_ke end,
+      status_siswa = case when v_lulus then 'lulus' else status_siswa end
+    where id = any(v_siswa) and id_kelas = v_dari and status_siswa = 'aktif';
+    get diagnostics jumlah = row_count;
+    if jumlah <> cardinality(v_siswa) then
+      perform private.gagal('failed-precondition', 'Data siswa sudah berubah. Muat ulang halaman lalu periksa lagi.');
+    end if;
+    if v_lulus then lulus := lulus + jumlah; else naik := naik + jumlah; end if;
+  end loop;
+  return jsonb_build_object('naik', naik, 'lulus', lulus);
 end $$;
 
 create or replace function public."imporSiswa"(data jsonb default '{}') returns jsonb
@@ -582,7 +654,8 @@ declare akun public.users := private.masuk('guru','siswa');
 begin
   return jsonb_build_object('hari', extract(dow from private.hari_ini())::integer, 'tanggal', private.hari_ini(),
     'rows', case akun.role when 'guru' then private.jadwal_json((private.guru_saya(akun.uid)).id, null)
-      else private.jadwal_json(null, (private.siswa_saya(akun.uid)).id_kelas) end);
+      else (select case when w.status_siswa = 'aktif' then private.jadwal_json(null, w.id_kelas) else '[]' end
+        from private.siswa_saya(akun.uid) w) end);
 end $$;
 
 create or replace function public."buatSesi"(data jsonb default '{}') returns jsonb
@@ -721,7 +794,8 @@ begin
       'koreksi', (select jsonb_build_object('oleh', x.nama, 'dari', x.dari, 'waktu', private.ms(x.waktu))
         from private.koreksi_absensi x where x.id_absensi = a.id order by x.id desc limit 1))) order by w.nama_siswa)
     from public.siswa w left join public.absensi a on a.id_sesi = v_id and a.id_siswa = w.id
-    where case when s.status_sesi = 'ditutup' then a.id is not null else w.id_kelas = s.id_kelas end), '[]'));
+    where case when s.status_sesi = 'ditutup' then a.id is not null
+      else w.id_kelas = s.id_kelas and (w.status_siswa = 'aktif' or a.id is not null) end), '[]'));
 end $$;
 
 -- ------------------------------------------------------- Pindai QR siswa
@@ -757,7 +831,7 @@ end $$;
 
 create or replace function public."validasiQr"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
-declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_saya(akun.uid);
+declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_aktif(akun.uid);
   s public.sesi_absensi := private.periksa_qr(data, w, false); bukti text := private.acak();
 begin
   insert into private.bukti_pindai(id_sesi, id_siswa, token, kedaluwarsa)
@@ -769,7 +843,7 @@ end $$;
 
 create or replace function public."konfirmasiAbsensi"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
-declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_saya(akun.uid);
+declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_aktif(akun.uid);
   s public.sesi_absensi := private.periksa_qr(data, w, true);
   hasil text := case when now() <= s.batas_tepat_waktu then 'hadir' else 'terlambat' end;
 begin
@@ -794,7 +868,7 @@ begin
   return coalesce(p_nama ~ '^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/[a-zA-Z0-9]{16,64}$'
     and (akun.role = 'admin' or akun.role = 'guru' and exists (select 1 from public.guru where id = s.id_guru and uid = akun.uid))
     and (not harus_aktif or (s.status_sesi = 'aktif' and s.jam_ditutup > now()
-      and exists (select 1 from public.siswa where id = split_part(p_nama, '/', 2) and id_kelas = s.id_kelas))
+      and exists (select 1 from public.siswa where id = split_part(p_nama, '/', 2) and id_kelas = s.id_kelas and status_siswa = 'aktif'))
       or (s.status_sesi = 'ditutup' and private.boleh_koreksi(akun, s)
       and exists (select 1 from public.absensi where id_sesi = s.id and id_siswa = split_part(p_nama, '/', 2)))), false);
 end $$;
@@ -824,7 +898,7 @@ begin
   catatan := coalesce(private.teks(data, 'keterangan', case when koreksi then 'Alasan koreksi' else 'Keterangan' end, beralasan or koreksi), '');
   if berkas is not null and not beralasan then perform private.gagal('invalid-argument', 'Lampiran hanya untuk Izin atau Sakit.'); end if;
   select * into s from public.sesi_absensi where id = v_sesi for update;
-  if s.id is null or not (exists (select 1 from public.siswa where id = v_siswa and id_kelas = s.id_kelas)
+  if s.id is null or not (exists (select 1 from public.siswa where id = v_siswa and id_kelas = s.id_kelas and status_siswa = 'aktif')
       or (koreksi and exists (select 1 from public.absensi where id_sesi = v_sesi and id_siswa = v_siswa))) then
     perform private.gagal('not-found', 'Sesi atau siswa tidak ditemukan.');
   end if;
@@ -1021,7 +1095,7 @@ begin
   select count(*) as semua, count(*) filter (where a.status_absensi in ('hadir','terlambat')) as hadir into b
     from public.sesi_absensi s join public.absensi a on a.id_sesi = s.id where s.tanggal >= date_trunc('month', hari)::date;
   return jsonb_build_object('totals', jsonb_build_array(
-      (select count(*) from public.siswa), (select count(*) from public.guru), (select count(*) from public.kelas),
+      (select count(*) from public.siswa where status_siswa = 'aktif'), (select count(*) from public.guru), (select count(*) from public.kelas),
       (select count(*) from public.sesi_absensi where status_sesi = 'aktif' and jam_ditutup > now()),
       h.semua, h.hadir, h.alpa, b.semua, b.hadir),
     'sessions', coalesce((select jsonb_agg(private.sesi_json(id) order by jam_dibuka) from (select id, jam_dibuka
@@ -1109,7 +1183,7 @@ language sql security definer set search_path = public, private, pg_temp as $$
   insert into public.absensi(id, id_sesi, id_siswa, status_absensi, dicatat_oleh, keterangan)
   select s.id || '_' || h.id_siswa, s.id, h.id_siswa, h.status_absensi, 'admin', h.keterangan
   from public.sesi_absensi s join public.absensi_harian h on h.tanggal = s.tanggal
-    join public.siswa w on w.id = h.id_siswa and w.id_kelas = s.id_kelas
+    join public.siswa w on w.id = h.id_siswa and w.id_kelas = s.id_kelas and w.status_siswa = 'aktif'
   where s.id = p_sesi and s.status_sesi = 'aktif' and h.status_absensi in ('izin','sakit')
   on conflict (id_sesi, id_siswa) do nothing $$;
 
@@ -1155,7 +1229,7 @@ end $$;
 
 create or replace function public."pindaiGerbang"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
-declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_saya(akun.uid);
+declare akun public.users := private.masuk('siswa'); w public.siswa := private.siswa_aktif(akun.uid);
   v_jenis text := data ->> 'gerbang'; kode text := private.teks(data, 'token', 'Kode QR'); hari date := private.hari_ini();
   p public.pengaturan_gerbang := private.periksa_gerbang(v_jenis); h public.absensi_harian; telat integer;
 begin
@@ -1217,7 +1291,7 @@ begin
         order by h.tanggal, k.nama_kelas, w.nama_siswa)
       from public.siswa w left join public.absensi_harian h on h.id_siswa = w.id and h.tanggal between dari and sampai
         join public.kelas k on k.id = coalesce(h.id_kelas, w.id_kelas)
-      where (kelas_id is null or k.id = kelas_id) and (h.id is not null or dari = sampai)), '[]'));
+      where (kelas_id is null or k.id = kelas_id) and (h.id is not null or (dari = sampai and w.status_siswa = 'aktif'))), '[]'));
 end $$;
 
 -- Catatan admin: siswa tanpa HP, izin, sakit, pulang lebih awal, atau koreksi.
@@ -1242,6 +1316,9 @@ begin
   end if;
   select * into p from public.pengaturan_gerbang;
   select * into h from public.absensi_harian where tanggal = hari and id_siswa = w.id;
+  if w.status_siswa <> 'aktif' and h.id is null then
+    perform private.gagal('failed-precondition', 'Siswa ini sudah ' || w.status_siswa || '.');
+  end if;
   if v_status = 'datang' then
     if coalesce(datang, '') !~ '^([01]\d|2[0-3]):[0-5]\d$' or coalesce(pulang, '00:00') !~ '^([01]\d|2[0-3]):[0-5]\d$' then
       perform private.gagal('invalid-argument', 'Isi jam dengan format 07:00.');
@@ -1283,7 +1360,8 @@ begin
     perform private.gagal('failed-precondition', 'Absen datang belum ditutup.');
   end if;
   insert into public.absensi_harian(id, tanggal, id_siswa, id_kelas, status_absensi, dicatat_oleh)
-  select hari::text || '_' || id, hari, id, id_kelas, 'alpa', 'admin' from public.siswa on conflict (tanggal, id_siswa) do nothing;
+  select hari::text || '_' || id, hari, id, id_kelas, 'alpa', 'admin' from public.siswa where status_siswa = 'aktif'
+  on conflict (tanggal, id_siswa) do nothing;
   get diagnostics jumlah = row_count;
   return jsonb_build_object('alpa', jumlah);
 end $$;
@@ -1315,7 +1393,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as nama, n.nspname as skema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
-      'simpanMaster','hapusMaster','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
+      'simpanMaster','hapusMaster','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang')) loop

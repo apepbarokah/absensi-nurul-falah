@@ -8,6 +8,7 @@ import '../core/widgets/app_widgets.dart';
 import '../core/widgets/responsive_data.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
+import 'promotion_screen.dart';
 
 const schemas = {
   'siswa': [
@@ -77,6 +78,11 @@ const roles = {
   'guru': 'Guru',
   'admin': 'Admin',
   'kepala_sekolah': 'Kepala Sekolah',
+};
+const studentStates = {
+  'aktif': 'Aktif',
+  'lulus': 'Lulus',
+  'keluar': 'Pindah/keluar',
 };
 const optional = {
   'tanggal_jadwal',
@@ -203,6 +209,7 @@ class _MasterScreenState extends State<MasterScreen> {
   final _pages = <String>[];
   String _query = '';
   String _class = '';
+  String _state = 'aktif';
   bool _grid = false;
   bool _changing = false;
   int? _column;
@@ -243,6 +250,7 @@ class _MasterScreenState extends State<MasterScreen> {
       'jenis': kind,
       'cari': _query,
       'kelas': _class,
+      if (kind == 'siswa') 'status_siswa': _state,
       'cursor': _pages.lastOrNull,
     });
   }
@@ -336,6 +344,42 @@ class _MasterScreenState extends State<MasterScreen> {
     }
   }
 
+  Future<void> _setState(RowData row, String state) async {
+    if (_changing) return;
+    setState(() => _changing = true);
+    try {
+      final name = valueOf(row, 'nama_siswa');
+      final yes = await confirmAction(
+        context,
+        title: state == 'aktif'
+            ? 'Aktifkan $name?'
+            : 'Tandai $name ${studentStates[state]!.toLowerCase()}?',
+        message: state == 'aktif'
+            ? 'Siswa kembali ikut absensi di kelas ${_value(row, 'id_kelas')}.'
+            : 'Siswa tidak lagi muncul di absensi baru. Riwayatnya tetap tersimpan dan status dapat dikembalikan.',
+        action: state == 'aktif' ? 'Aktifkan' : 'Tandai',
+      );
+      if (!yes || !mounted) return;
+      final result = await widget.api.call('statusSiswa', {
+        'id': row['id'],
+        'status': state,
+      });
+      if (mounted) await _done(result);
+    } catch (error) {
+      if (mounted) showAppSnackbar(context, apiError(error), error: true);
+    } finally {
+      if (mounted) setState(() => _changing = false);
+    }
+  }
+
+  Future<void> _promote() async {
+    final done = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (context) => PromotionScreen(api: widget.api)),
+    );
+    if (mounted && done == true) _first();
+  }
+
   Future<void> _detail(RowData row) async {
     final future = widget.api.call('rekapAbsensi', {'siswa': row['id']});
     await showDialog<void>(
@@ -383,6 +427,8 @@ class _MasterScreenState extends State<MasterScreen> {
         _form(row);
       } else if (action == 'detail') {
         _detail(row);
+      } else if (action.startsWith('status:')) {
+        _setState(row, action.substring(7));
       } else {
         _mutate(row, action);
       }
@@ -398,6 +444,17 @@ class _MasterScreenState extends State<MasterScreen> {
         if (kind == 'siswa')
           const PopupMenuItem(value: 'detail', child: Text('Lihat kehadiran')),
         const PopupMenuItem(value: 'ubah', child: Text('Ubah')),
+        if (kind == 'siswa')
+          for (final state in const {
+            'aktif': 'Aktifkan kembali',
+            'lulus': 'Tandai lulus',
+            'keluar': 'Tandai pindah/keluar',
+          }.entries)
+            if (state.key != row['status_siswa'])
+              PopupMenuItem(
+                value: 'status:${state.key}',
+                child: Text(state.value),
+              ),
         const PopupMenuItem(value: 'hapus', child: Text('Hapus')),
       ],
     ],
@@ -470,6 +527,26 @@ class _MasterScreenState extends State<MasterScreen> {
                     },
                   ),
                 ),
+              if (kind == 'siswa')
+                SizedBox(
+                  width: 165,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _state,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Status'),
+                    items: [
+                      for (final entry in studentStates.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      _state = value ?? 'aktif';
+                      _first();
+                    },
+                  ),
+                ),
               FilledButton.icon(
                 onPressed: _changing ? null : _form,
                 icon: const Icon(Icons.add),
@@ -480,6 +557,11 @@ class _MasterScreenState extends State<MasterScreen> {
                   onPressed: _changing ? null : _importStudents,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Impor Excel'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _changing ? null : _promote,
+                  icon: const Icon(Icons.school_outlined),
+                  label: const Text('Naik kelas'),
                 ),
                 TextButton(
                   onPressed: _template,

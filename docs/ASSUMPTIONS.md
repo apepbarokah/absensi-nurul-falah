@@ -12,6 +12,9 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 - Sesi kedaluwarsa ditutup tiap 2 menit oleh `pg_cron`, dan saat daftar sesi dibuka.
 - Absensi pada sesi yang sudah ditutup dapat dikoreksi: admin kapan saja, guru pemilik sesi hingga 7 hari. Ini mengganti aturan PRD yang menolak semua perubahan setelah dikunci. Alasan wajib diisi, siswa diberi tahu bila status berubah, dan riwayatnya tersimpan di `private.koreksi_absensi`.
 - Daftar hadir sesi yang sudah ditutup memakai siswa yang tercatat saat itu, jadi tidak berubah ketika siswa pindah kelas.
+- Siswa berstatus aktif, lulus, atau pindah/keluar. Siswa yang tidak aktif hilang dari absensi baru dan jumlah siswa, tetapi riwayat dan rekapnya tetap ada. Akunnya masih bisa melihat riwayat dan tidak bisa memindai QR.
+- Naik kelas (**Data Master > Siswa > Naik kelas**) memproses semua kelas dalam satu transaksi. Siswa tinggal kelas dikecualikan satu per satu. Wali kelas dan jadwal tidak ikut berubah, dan proses ditolak selama ada sesi berjalan di kelas terkait.
+- Rekap lama tetap memakai kelas saat sesi berlangsung, bukan kelas siswa sekarang.
 - Data Firebase tidak disalin otomatis.
 - Proyek Firebase lama `sia-ma-nurul-falah` tidak lagi dipakai aplikasi. Audit sebelumnya menemukan aturannya mengizinkan baca dan tulis tanpa login hingga 29 Desember 2026, jadi tutup atau hapus proyek itu.
 
