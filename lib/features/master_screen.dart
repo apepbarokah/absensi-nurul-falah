@@ -10,6 +10,7 @@ import 'account_batch_screen.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
 import 'promotion_screen.dart';
+import 'schedule_import.dart';
 import 'student_import.dart';
 
 const schemas = {
@@ -122,17 +123,59 @@ class _MasterScreenState extends State<MasterScreen> {
     }
     final bytes = book.encode();
     if (bytes == null) return;
+    await _share(Uint8List.fromList(bytes), 'template-siswa.xlsx');
+  }
+
+  ScheduleNames get _scheduleNames => {
+    'kelas': _catalogs['kelas'] ?? {},
+    'mapel': _catalogs['mata_pelajaran'] ?? {},
+    'guru': _catalogs['guru'] ?? {},
+  };
+
+  /// Jadwal sesuai filter kelas. Berkasnya dapat diubah lalu diimpor lagi.
+  Future<void> _downloadSchedules() async {
+    if (_changing) return;
+    setState(() => _changing = true);
+    try {
+      final all = <RowData>[];
+      String? cursor;
+      do {
+        final page = await widget.api.call('dataMaster', {
+          'jenis': 'jadwal',
+          'kelas': _class,
+          'cursor': cursor,
+          'ukuran': '500',
+        });
+        all.addAll(rows(page));
+        cursor = page['next'] as String?;
+      } while (cursor != null);
+      if (!mounted) return;
+      await _share(createScheduleExcel(all, _scheduleNames), 'jadwal.xlsx');
+    } catch (error) {
+      if (mounted) {
+        showAppSnackbar(
+          context,
+          error is SchoolError ? apiError(error) : 'Ekspor gagal. Coba lagi.',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _changing = false);
+    }
+  }
+
+  Future<void> _share(Uint8List bytes, String name) async {
     final box = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(
       ShareParams(
         files: [
           XFile.fromData(
-            Uint8List.fromList(bytes),
-            name: 'template-siswa.xlsx',
+            bytes,
+            name: name,
             mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           ),
         ],
-        fileNameOverrides: ['template-siswa.xlsx'],
+        fileNameOverrides: [name],
         sharePositionOrigin: box == null
             ? null
             : box.localToGlobal(Offset.zero) & box.size,
@@ -140,7 +183,7 @@ class _MasterScreenState extends State<MasterScreen> {
     );
   }
 
-  Future<void> _importStudents() async {
+  Future<void> _import() async {
     if (_changing) return;
     setState(() => _changing = true);
     try {
@@ -152,28 +195,38 @@ class _MasterScreenState extends State<MasterScreen> {
       if (file == null || !mounted) return;
       final bytes = await readPickedFile(file, 1024 * 1024);
       if (!mounted) return;
-      final sheet = Excel.decodeBytes(bytes).tables.values.firstOrNull;
-      final entries = studentEntries(
-        [
-          for (final line in sheet?.rows ?? const <List<Data?>>[])
-            [for (final cell in line) cell?.value?.toString() ?? ''],
-        ],
-        schemas['siswa']!,
-        optional,
-        _catalogs['kelas'] ?? {},
-      );
+      final schedule = kind == 'jadwal';
+      final tables = Excel.decodeBytes(bytes).tables;
+      final sheet =
+          (schedule ? tables['Jadwal'] : null) ?? tables.values.firstOrNull;
+      final lines = [
+        for (final line in sheet?.rows ?? const <List<Data?>>[])
+          [for (final cell in line) cell?.value?.toString() ?? ''],
+      ];
+      final entries = schedule
+          ? scheduleEntries(lines, _scheduleNames)
+          : studentEntries(
+              lines,
+              schemas['siswa']!,
+              optional,
+              _catalogs['kelas'] ?? {},
+            );
+      final noun = schedule ? 'jadwal' : 'siswa';
       final confirmed = await confirmAction(
         context,
-        title: 'Impor siswa?',
+        title: 'Impor $noun?',
         message:
-            '${entries.length} siswa baru akan ditambahkan. Bila ada satu baris yang salah, tidak ada yang disimpan.',
+            '${entries.length} $noun baru akan ditambahkan. Bila ada satu baris yang salah, tidak ada yang disimpan.',
         action: 'Impor',
       );
       if (!confirmed || !mounted) return;
-      final result = await widget.api.call('imporSiswa', {'rows': entries});
+      final result = await widget.api.call(
+        schedule ? 'imporJadwal' : 'imporSiswa',
+        {'rows': entries},
+      );
       if (mounted) {
         _first();
-        showAppSnackbar(context, '${result['jumlah']} siswa berhasil diimpor.');
+        showAppSnackbar(context, '${result['jumlah']} $noun berhasil diimpor.');
       }
     } catch (error) {
       if (mounted) {
@@ -386,7 +439,7 @@ class _MasterScreenState extends State<MasterScreen> {
       final yes = await confirmAction(
         context,
         title: 'Hapus $total jadwal $room?',
-        message: 'Biasanya dilakukan saat ganti semester. Riwayat absensi dan rekap tetap tersimpan, tetapi jadwal yang dihapus tidak dapat dikembalikan.',
+        message: 'Biasanya dilakukan saat ganti semester. Riwayat absensi dan rekap tetap tersimpan, tetapi jadwal yang dihapus tidak dapat dikembalikan. Unduh Excel dulu jika masih diperlukan.',
         action: 'Hapus $total jadwal',
       );
       if (!yes || !mounted) return;
@@ -592,7 +645,7 @@ class _MasterScreenState extends State<MasterScreen> {
                 ),
               if (kind == 'siswa') ...[
                 OutlinedButton.icon(
-                  onPressed: _changing ? null : _importStudents,
+                  onPressed: _changing ? null : _import,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Impor Excel'),
                 ),
@@ -604,6 +657,18 @@ class _MasterScreenState extends State<MasterScreen> {
                 TextButton(
                   onPressed: _template,
                   child: const Text('Unduh template'),
+                ),
+              ],
+              if (kind == 'jadwal') ...[
+                OutlinedButton.icon(
+                  onPressed: _changing ? null : _import,
+                  icon: const Icon(Icons.upload_file),
+                  label: const Text('Impor Excel'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _changing ? null : _downloadSchedules,
+                  icon: const Icon(Icons.download),
+                  label: const Text('Unduh Excel'),
                 ),
               ],
               if (kind == 'jadwal')

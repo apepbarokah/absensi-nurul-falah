@@ -556,6 +556,28 @@ begin
   return jumlah;
 end $$;
 
+-- Memakai pemeriksaan yang sama dengan formulir jadwal. Satu baris gagal membatalkan semuanya.
+create or replace function public."imporJadwal"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare r record; pesan text; kode text; jumlah integer := 0;
+begin
+  perform private.masuk('admin');
+  if coalesce(jsonb_typeof(data -> 'rows'), '') <> 'array' or jsonb_array_length(data -> 'rows') not between 1 and 500 then
+    perform private.gagal('invalid-argument', 'Impor mendukung 1 hingga 500 jadwal per berkas.');
+  end if;
+  for r in select value, coalesce(value ->> 'baris', (ordinality + 1)::text) as baris
+    from jsonb_array_elements(data -> 'rows') with ordinality order by ordinality loop
+    begin
+      perform public."simpanMaster"(jsonb_build_object('jenis', 'jadwal', 'nilai', r.value));
+    exception when raise_exception then
+      get stacked diagnostics pesan = message_text, kode = pg_exception_hint;
+      perform private.gagal(kode, 'Baris ' || left(r.baris, 6) || ': ' || pesan);
+    end;
+    jumlah := jumlah + 1;
+  end loop;
+  return jsonb_build_object('jumlah', jumlah);
+end $$;
+
 -- Pergantian semester: menghapus semua jadwal, atau jadwal satu kelas. Tanpa jumlah, hanya menghitung.
 create or replace function public."kosongkanJadwal"(data jsonb default '{}') returns jsonb
 language plpgsql security definer set search_path = public, private, pg_temp as $$
@@ -1460,7 +1482,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as nama, n.nspname as skema, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
-      'simpanMaster','hapusMaster','kosongkanJadwal','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
+      'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang')) loop

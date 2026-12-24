@@ -50,7 +50,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 36);
+    assert.equal(semua.length, 37);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -501,6 +501,21 @@ try {
     assert.equal(await jumlah(), 0);
     assert.deepEqual(await catatan(), awal);
     assert.deepEqual(await rekap(), sebelum);
+    // Impor jadwal semester baru: satu baris salah membatalkan semuanya.
+    const b = (baris, isi) => ({ baris, hari: '1', jam_mulai: '07:00', jam_selesai: '08:00', id_kelas: 'uji', id_mapel: 'matematika', id_guru: 'uji', ...isi });
+    const baik = [b(2), b(3, { jam_mulai: '08:00', jam_selesai: '09:00' }), b(5, { hari: undefined, tanggal_jadwal: '2027-01-05' })];
+    for (const t of [guru, siswa, kepsek]) await panggil('imporJadwal', t, { rows: baik }, 'permission-denied');
+    for (const rows of [undefined, [], Array(501).fill(b(2)), [null]]) await panggil('imporJadwal', admin, { rows }, 'invalid-argument');
+    for (const [salah, kode, pola] of [
+      [b(9, { jam_mulai: '07:30', jam_selesai: '08:30' }), 'already-exists', /^Baris 9: Jadwal bentrok pada 07:00–08:00/],
+      [b(9, { hari: '3', id_mapel: 'bahasa' }), 'invalid-argument', /^Baris 9: Guru ini tidak mengampu/],
+      [b(9, { hari: '3', id_kelas: 'tidak-ada' }), 'invalid-argument', /^Baris 9: Data pilihan/],
+      [b(9, { hari: '7' }), 'invalid-argument', /^Baris 9: Pilih hari/],
+    ]) assert.match((await panggil('imporJadwal', admin, { rows: [...baik, salah] }, kode)).message, pola);
+    assert.equal(await jumlah(), 0);
+    assert.deepEqual(await panggil('imporJadwal', admin, { rows: baik }), { jumlah: 3 });
+    await panggil('imporJadwal', admin, { rows: baik }, 'already-exists');
+    assert.equal(await jumlah(), 3);
     // Filter rekap guru tetap memuat kelas dan mapel yang pernah diajar.
     const f = await panggil('filterRekap', guru);
     assert.ok(f.kelas.some((k) => k.id === 'uji') && f.mapel.some((m) => m.id === 'matematika'));
