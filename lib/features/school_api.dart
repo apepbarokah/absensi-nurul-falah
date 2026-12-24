@@ -219,6 +219,7 @@ List<RowData> expandReport(RowData report) {
           'kelas',
           'mapel',
           'guru',
+          'susulan',
         ])
           key: (sessions[entry[0]] as Map)[key],
         'id': '${entry[0]}_${entry[1]}',

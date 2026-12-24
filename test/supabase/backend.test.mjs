@@ -56,7 +56,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 44);
+    assert.equal(semua.length, 46);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun', 'pulihkanCadangan']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -521,6 +521,61 @@ try {
     await sql("delete from absensi where id in ('p1', 'p2')");
     await sql("delete from sesi_absensi where id like 'pantau-b%' or id like 'jadwal-lama%' or id = 'pantau-yatim'");
     await sql("delete from jadwal where id in ('pantau-a', 'pantau-b', 'pantau-c', 'pantau-lain')");
+  });
+  await uji('absensi susulan: hak, batas, isi lengkap, dan izin gerbang', async () => {
+    const [{ kemarin, lama, tua, dow }] = await sql("select ($1::date - 1)::text kemarin, ($1::date - 8)::text lama, ($1::date - 32)::text tua, extract(dow from $1::date - 1)::int dow", [hariIni]);
+    await sql(`insert into jadwal(id, id_kelas, id_guru, id_mapel, hari, tanggal_jadwal, jam_mulai, jam_selesai) values
+      ('susul', 'uji', 'uji', 'bahasa', $1::int, null, '05:20', '05:40'), ('susul-lama', 'uji', 'uji', 'bahasa', 0, $2::date, '05:20', '05:40'),
+      ('susul-tua', 'uji', 'uji', 'bahasa', 0, $3::date, '05:20', '05:40')`, [dow, lama, tua]);
+    await slot('susul-kini'); await sql("update jadwal set id_mapel = 'bahasa' where id = 'susul-kini'");
+    const p = { id_jadwal: 'susul', tanggal: kemarin };
+    for (const t of [siswa, kepsek, guru2]) for (const f of ['siapkanSusulan', 'simpanSusulan']) await panggil(f, t, { ...p, rows: [{}] }, 'permission-denied');
+    await panggil('siapkanSusulan', guru, { ...p, tanggal: '2099-01-01' }, 'invalid-argument');
+    await panggil('siapkanSusulan', guru, { ...p, tanggal: hariIni }, 'failed-precondition'); // Bukan hari jadwalnya.
+    await panggil('siapkanSusulan', guru, { id_jadwal: 'susul-kini', tanggal: hariIni }, 'failed-precondition'); // Belum selesai.
+    await panggil('siapkanSusulan', guru, { id_jadwal: 'susul-lama', tanggal: lama }, 'failed-precondition');
+    assert.ok((await panggil('siapkanSusulan', admin, { id_jadwal: 'susul-lama', tanggal: lama })).rows.length);
+    await panggil('siapkanSusulan', admin, { id_jadwal: 'susul-tua', tanggal: tua }, 'failed-precondition');
+    const terlewat = async () => (await panggil('jadwalSaya', guru)).terlewat.filter((r) => r.id_jadwal.startsWith('susul')).map((r) => [r.id_jadwal, r.tanggal]);
+    assert.deepEqual(await terlewat(), [['susul', kemarin]]);
+    assert.equal((await panggil('jadwalSaya', siswa)).terlewat, null);
+    await panggil('simpanLibur', admin, { dari: kemarin, sampai: kemarin, nama: 'Libur uji' });
+    await panggil('siapkanSusulan', guru, p, 'failed-precondition');
+    assert.deepEqual(await terlewat(), []);
+    await panggil('hapusLibur', admin, { dari: kemarin, sampai: kemarin });
+
+    // Izin gerbang terisi lebih dulu dan tetap mengikuti gerbang.
+    const [gerbangLama] = await sql("select to_jsonb(h) as h from absensi_harian h where tanggal = $1 and id_siswa = 'rana'", [kemarin]);
+    await sql("delete from absensi_harian where tanggal = $1 and id_siswa = 'rana'", [kemarin]);
+    await panggil('simpanGerbang', admin, { id_siswa: 'rana', tanggal: kemarin, status: 'sakit', keterangan: 'Demam' });
+    const siap = await panggil('siapkanSusulan', guru, p);
+    assert.deepEqual(siap.rows.filter((r) => r.status).map((r) => [r.id_siswa, r.status, r.keterangan]), [['rana', 'sakit', 'Demam']]);
+    const isi = siap.rows.map((r) => ({ id_siswa: r.id_siswa, status: r.status ?? (r.id_siswa === 'uji' ? 'alpa' : 'hadir'), keterangan: r.keterangan }));
+    await panggil('simpanSusulan', guru, p, 'invalid-argument');
+    await panggil('simpanSusulan', guru, { ...p, rows: ['x'] }, 'invalid-argument');
+    await panggil('simpanSusulan', guru, { ...p, rows: isi.slice(1) }, 'failed-precondition');
+    await panggil('simpanSusulan', guru, { ...p, rows: [...isi, isi[0]] }, 'failed-precondition');
+    await panggil('simpanSusulan', guru, { ...p, rows: isi.map((r) => ({ ...r, id_siswa: r.id_siswa === 'nara' ? 'sari' : r.id_siswa })) }, 'failed-precondition');
+    await panggil('simpanSusulan', guru, { ...p, rows: isi.map((r) => ({ ...r, status: 'izin', keterangan: ' ' })) }, 'invalid-argument');
+    assert.equal((await sql("select 1 from sesi_absensi where id_jadwal = 'susul'")).length, 0);
+    const sesi = (await panggil('simpanSusulan', guru, { ...p, rows: isi })).id_sesi;
+    await panggil('simpanSusulan', admin, { ...p, rows: isi }, 'already-exists');
+    assert.deepEqual(await terlewat(), []);
+    const hasil = await panggil('daftarHadir', guru, { id_sesi: sesi });
+    assert.deepEqual([hasil.session.status_sesi, hasil.session.susulan, hasil.bisa_dikoreksi, hasil.rows.length], ['ditutup', 'Bu Rani', true, isi.length]);
+    assert.deepEqual(await sql("select id_siswa from absensi where id_sesi = $1 and dari_gerbang", [sesi]), [{ id_siswa: 'rana' }]);
+    assert.ok((await panggil('notifikasiSaya', siswa)).rows.some((n) => n.isi.includes('(absensi susulan)')));
+    const rekap = await panggil('rekapAbsensi', admin, { dari: kemarin, sampai: kemarin });
+    assert.equal(rekap.catatan.filter((c) => c[0] === sesi).length, isi.length);
+    assert.equal(rekap.sesi[sesi].susulan, 'Bu Rani');
+    // Admin mengisi pelajaran yang sudah lewat batas guru, dan guru diberi tahu.
+    await panggil('simpanSusulan', admin, { id_jadwal: 'susul-lama', tanggal: lama, rows: isi.map((r) => ({ ...r, status: 'hadir' })) });
+    assert.ok((await panggil('notifikasiSaya', guru)).rows.some((n) => n.judul === 'Absensi susulan diisi admin'));
+    await panggil('simpanGerbang', admin, { id_siswa: 'rana', tanggal: kemarin, status: 'belum' });
+    assert.equal((await sql("select status_absensi from absensi where id_sesi = $1 and id_siswa = 'rana'", [sesi]))[0].status_absensi, 'alpa');
+    if (gerbangLama) await sql('insert into absensi_harian select * from jsonb_populate_record(null::absensi_harian, $1)', [JSON.stringify(gerbangLama.h)]);
+    await sql("delete from private.koreksi_absensi where id_absensi like 'susul%'");
+    await sql("delete from absensi where id_sesi like 'susul%'"); await sql("delete from sesi_absensi where id like 'susul%'"); await sql("delete from jadwal where id like 'susul%'");
   });
   await uji('siswa lulus atau keluar: hilang dari absensi baru, tetap ada di riwayat', async () => {
     await sql(`insert into siswa(id, nisn, nama_siswa, jenis_kelamin, id_kelas) values ('pergi', '8100000001', 'Siswa Pergi', 'L', 'uji')`);

@@ -18,9 +18,11 @@ const _attendanceHeaders = [
   'Keterangan',
 ];
 
-/// Jam hanya bermakna bila siswa datang. Alpa mencatat jam sesi ditutup.
+/// Jam hanya bermakna bila siswa datang. Alpa mencatat jam sesi ditutup,
+/// dan absensi susulan tidak tahu jam datangnya.
 String arrivalClock(RowData row) =>
-    const {'hadir', 'terlambat'}.contains(row['status_absensi'])
+    row['susulan'] == null &&
+        const {'hadir', 'terlambat'}.contains(row['status_absensi'])
     ? clockWib(row['jam_absen'])
     : '-';
 

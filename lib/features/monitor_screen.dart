@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/widgets/app_widgets.dart';
 import 'holiday_screen.dart';
+import 'late_attendance_screen.dart';
 import 'school_api.dart';
 
 /// Ringkasan pelajaran hari ini untuk beranda admin dan kepala sekolah.
@@ -22,8 +23,11 @@ String? lessonSummary(Object? data) {
 /// Pelajaran per tanggal dan status sesinya, agar absensi yang terlewat
 /// cepat diketahui.
 class MonitorScreen extends StatefulWidget {
-  const MonitorScreen({super.key, required this.api});
+  const MonitorScreen({super.key, required this.api, this.admin = false});
   final SchoolApi api;
+
+  /// Admin dapat mengisi absensi yang terlewat, kepala sekolah hanya melihat.
+  final bool admin;
   @override
   State<MonitorScreen> createState() => _MonitorScreenState();
 }
@@ -64,10 +68,7 @@ class _MonitorScreenState extends State<MonitorScreen> {
   String _detail(RowData row) {
     final status = valueOf(row, 'status');
     return [
-      '${valueOf(row, 'jam_mulai')}–${valueOf(row, 'jam_selesai')}'.replaceAll(
-        ':',
-        '.',
-      ),
+      lessonTime(row),
       valueOf(row, 'guru'),
       if (status == 'selesai' || status == 'berjalan')
         '${row['hadir']} dari ${row['jumlah']} hadir',
@@ -165,7 +166,21 @@ class _MonitorScreenState extends State<MonitorScreen> {
                 title: Text(
                   '${valueOf(row, 'kelas')} \u00b7 ${valueOf(row, 'mapel')}',
                 ),
-                subtitle: Text('${_detail(row)}\n$label'),
+                subtitle: Text(
+                  '${_detail(row)}\n$label${missed && widget.admin ? ' \u00b7 Ketuk untuk mengisi susulan' : ''}',
+                ),
+                onTap: !missed || !widget.admin
+                    ? null
+                    : () async {
+                        if (await openLateAttendance(
+                              context,
+                              widget.api,
+                              row,
+                            ) &&
+                            mounted) {
+                          _refresh();
+                        }
+                      },
               ),
             );
           },

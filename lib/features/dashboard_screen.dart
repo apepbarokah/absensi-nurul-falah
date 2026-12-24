@@ -9,6 +9,7 @@ import '../core/widgets/app_widgets.dart';
 import 'attendance_screen.dart';
 import 'gate_screen.dart';
 import 'holiday_screen.dart';
+import 'late_attendance_screen.dart';
 import 'monitor_screen.dart';
 import 'report_screen.dart';
 import 'school_api.dart';
@@ -309,6 +310,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             if (_teacher && latestSession.isNotEmpty) _summary(latestSession),
             if (_principal && today.isNotEmpty) _summary(today),
+            if (_teacher && (data['terlewat'] as List? ?? []).isNotEmpty)
+              _quick(
+                'terlewat',
+                Icons.assignment_late_outlined,
+                'Absensi terlewat',
+                '${(data['terlewat'] as List).length} pelajaran belum diabsen. Isi susulan.',
+                onTap: () => _push(MissedLessonsScreen(api: widget.api)),
+              ),
             if (_teacher)
               _quick(
                 'buat-qr',
@@ -667,9 +676,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return data.where((row) => row['id_sesi'] == last).toList();
   }
 
-  void _monitor() => Navigator.push<void>(
-    context,
-    MaterialPageRoute(builder: (context) => MonitorScreen(api: widget.api)),
+  Future<void> _push(Widget screen) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+    if (mounted) _refresh();
+  }
+
+  void _monitor() => _push(
+    MonitorScreen(api: widget.api, admin: widget.account.role == AppRole.admin),
   );
 
   Widget _quick(

@@ -98,6 +98,8 @@ create table if not exists public.absensi (
   unique (id_sesi, id_siswa)
 );
 -- Izin yang berasal dari gerbang ikut berubah bila catatan gerbangnya diubah atau dihapus.
+-- Nama pengisi bila absensi diisi setelah pelajaran lewat.
+alter table public.sesi_absensi add column if not exists susulan_oleh text;
 alter table public.absensi add column if not exists dari_gerbang boolean not null default false;
 create table if not exists public.notifikasi (
   id uuid primary key default gen_random_uuid(),
@@ -266,7 +268,7 @@ language sql stable security definer set search_path = public, private, pg_temp 
     'id_mapel', s.id_mapel, 'uid_guru', g.uid, 'tanggal', private.ms(private.awal_hari(s.tanggal)),
     'jam_dibuka', private.ms(s.jam_dibuka), 'jam_ditutup', private.ms(s.jam_ditutup),
     'batas_tepat_waktu', private.ms(s.batas_tepat_waktu), 'status_sesi', s.status_sesi,
-    'mode_absensi', s.mode_absensi, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru)
+    'mode_absensi', s.mode_absensi, 'susulan', s.susulan_oleh, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru)
   from public.sesi_absensi s join public.kelas k on k.id = s.id_kelas
     join public.mata_pelajaran m on m.id = s.id_mapel join public.guru g on g.id = s.id_guru
   where s.id = p_id $$;
@@ -716,7 +718,7 @@ create or replace function public."jadwalSaya"(data jsonb default '{}') returns 
 language plpgsql stable security definer set search_path = public, private, pg_temp as $$
 declare akun public.users := private.masuk('guru','siswa');
 begin
-  return jsonb_build_object('hari', extract(dow from private.hari_ini())::integer, 'tanggal', private.hari_ini(), 'libur', private.libur(private.hari_ini()),
+  return jsonb_build_object('terlewat', case when akun.role = 'guru' then private.terlewat((private.guru_saya(akun.uid)).id) end, 'hari', extract(dow from private.hari_ini())::integer, 'tanggal', private.hari_ini(), 'libur', private.libur(private.hari_ini()),
     'rows', case akun.role when 'guru' then private.jadwal_json((private.guru_saya(akun.uid)).id, null)
       else (select case when w.status_siswa = 'aktif' then private.jadwal_json(null, w.id_kelas) else '[]' end
         from private.siswa_saya(akun.uid) w) end);
@@ -1590,7 +1592,8 @@ end $$;
 
 -- Jadwal satu tanggal beserta sesinya. Sesi yang jadwalnya sudah dihapus dicocokkan lewat kelas, guru,
 -- mapel, dan jam, karena jadwal yang diimpor ulang mendapat ID baru. Pada hari libur hanya sesi yang ada yang tampil.
-create or replace function private.pantau(hari_ini date) returns table(id_sesi text, id_kelas text, id_guru text, id_mapel text, mulai text, selesai text, status text)
+drop function if exists private.pantau(date);
+create or replace function private.pantau(hari_ini date) returns table(id_sesi text, id_jadwal text, id_kelas text, id_guru text, id_mapel text, mulai text, selesai text, status text)
 language sql stable security definer set search_path = public, private, pg_temp as $$
   with x as (
     select s.*, s.status_sesi = 'aktif' and s.jam_ditutup > now() as jalan from public.sesi_absensi s where s.tanggal = hari_ini
@@ -1600,11 +1603,11 @@ language sql stable security definer set search_path = public, private, pg_temp 
         order by x.id = j.id || '_' || hari_ini::text desc, x.jam_dibuka limit 1) as sesi
     from public.jadwal j where case when j.tanggal_jadwal is null then j.hari = extract(dow from hari_ini) else j.tanggal_jadwal = hari_ini end
   )
-  select j.sesi, j.id_kelas, j.id_guru, j.id_mapel, j.jam_mulai, j.jam_selesai, case when x.id is not null then case when x.jalan then 'berjalan' else 'selesai' end
+  select j.sesi, j.id, j.id_kelas, j.id_guru, j.id_mapel, j.jam_mulai, j.jam_selesai, case when x.id is not null then case when x.jalan then 'berjalan' else 'selesai' end
       when now() >= private.pada(hari_ini, j.jam_selesai) then 'kosong' when now() >= private.pada(hari_ini, j.jam_mulai) then 'belum_dibuka' else 'nanti' end
     from j left join x on x.id = j.sesi where x.id is not null or private.libur(hari_ini) is null
   union all
-  select x.id, x.id_kelas, x.id_guru, x.id_mapel, to_char(x.jam_dibuka at time zone 'Asia/Jakarta', 'HH24:MI'),
+  select x.id, x.id_jadwal, x.id_kelas, x.id_guru, x.id_mapel, to_char(x.jam_dibuka at time zone 'Asia/Jakarta', 'HH24:MI'),
       to_char(x.jam_ditutup at time zone 'Asia/Jakarta', 'HH24:MI'), case when x.jalan then 'berjalan' else 'selesai' end
     from x where x.id not in (select sesi from j where sesi is not null) $$;
 
@@ -1618,11 +1621,102 @@ begin
     perform private.gagal('invalid-argument', 'Pilih tanggal dalam 31 hari terakhir.');
   end if;
   return jsonb_build_object('libur', private.libur(hari), 'rows', coalesce((
-    select jsonb_agg(jsonb_build_object('id_sesi', p.id_sesi, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru, 'jam_mulai', p.mulai,
+    select jsonb_agg(jsonb_build_object('id_sesi', p.id_sesi, 'id_jadwal', p.id_jadwal, 'tanggal', hari, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru, 'jam_mulai', p.mulai,
         'jam_selesai', p.selesai, 'status', p.status, 'hadir', a.hadir, 'jumlah', a.jumlah) order by p.mulai, k.nama_kelas, m.nama_mapel)
     from private.pantau(hari) p join public.kelas k on k.id = p.id_kelas join public.mata_pelajaran m on m.id = p.id_mapel join public.guru g on g.id = p.id_guru
       cross join lateral (select count(*) filter (where status_absensi in ('hadir','terlambat')) as hadir, count(*) as jumlah
         from public.absensi where absensi.id_sesi = p.id_sesi) a), '[]'));
+end $$;
+
+-- Pelajaran guru tanpa absensi yang masih bisa diisi susulan: 7 hari terakhir, terbaru lebih dulu.
+create or replace function private.terlewat(p_guru text) returns jsonb
+language sql stable security definer set search_path = public, private, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id_jadwal', p.id_jadwal, 'tanggal', t.hari, 'kelas', k.nama_kelas, 'mapel', m.nama_mapel,
+      'jam_mulai', p.mulai, 'jam_selesai', p.selesai) order by t.hari desc, p.mulai), '[]')
+  from (select private.hari_ini() - i as hari from generate_series(0, 7) i) t cross join lateral private.pantau(t.hari) p
+    join public.kelas k on k.id = p.id_kelas join public.mata_pelajaran m on m.id = p.id_mapel
+  where p.id_guru = p_guru and p.status = 'kosong' $$;
+
+-- Memeriksa hak dan keadaan pelajaran sebelum absensinya diisi susulan.
+create or replace function private.jadwal_susulan(akun public.users, data jsonb) returns public.jadwal
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare j public.jadwal; hari date := private.tanggal(data ->> 'tanggal', 'Tanggal'); v_status text;
+begin
+  select * into j from public.jadwal where id = private.kunci(data, 'id_jadwal') for share;
+  if j.id is null then perform private.gagal('not-found', 'Jadwal tidak ditemukan.'); end if;
+  if akun.role = 'guru' and j.id_guru <> (private.guru_saya(akun.uid)).id then
+    perform private.gagal('permission-denied', 'Jadwal ini bukan milik Anda.');
+  end if;
+  if hari > private.hari_ini() then perform private.gagal('invalid-argument', 'Tanggal belum tiba.'); end if;
+  if hari < private.hari_ini() - 31 then perform private.gagal('failed-precondition', 'Batas absensi susulan 31 hari sudah lewat.'); end if;
+  if akun.role = 'guru' and hari < private.hari_ini() - 7 then
+    perform private.gagal('failed-precondition', 'Batas absensi susulan guru 7 hari sudah lewat. Hubungi admin.');
+  end if;
+  if private.libur(hari) is not null then perform private.gagal('failed-precondition', 'Tanggal ini libur: ' || private.libur(hari) || '.'); end if;
+  select p.status into v_status from private.pantau(hari) p where p.id_jadwal = j.id;
+  if v_status is null then perform private.gagal('failed-precondition', 'Jadwal ini tidak berlaku pada tanggal tersebut.');
+  elsif v_status in ('berjalan','selesai') then perform private.gagal('already-exists', 'Absensi pelajaran ini sudah ada.');
+  elsif v_status <> 'kosong' then perform private.gagal('failed-precondition', 'Jam pelajaran belum selesai. Buka absensi seperti biasa.');
+  end if;
+  return j;
+end $$;
+
+create or replace function public."siapkanSusulan"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare j public.jadwal := private.jadwal_susulan(private.masuk('guru','admin'), data); hari date := (data ->> 'tanggal')::date;
+begin
+  return (select jsonb_build_object('kelas', k.nama_kelas, 'mapel', m.nama_mapel, 'guru', g.nama_guru, 'rows', coalesce((
+      select jsonb_agg(jsonb_build_object('id_siswa', w.id, 'siswa', w.nama_siswa, 'nisn', w.nisn, 'jam_datang', private.ms(h.jam_datang),
+        'status', case when h.status_absensi in ('izin','sakit') then h.status_absensi end,
+        'keterangan', case when h.status_absensi in ('izin','sakit') then h.keterangan end) order by w.nama_siswa, w.id)
+      from public.siswa w left join public.absensi_harian h on h.id_siswa = w.id and h.tanggal = hari
+      where w.id_kelas = j.id_kelas and w.status_siswa = 'aktif'), '[]'))
+    from public.kelas k, public.mata_pelajaran m, public.guru g where k.id = j.id_kelas and m.id = j.id_mapel and g.id = j.id_guru);
+end $$;
+
+-- Membuat sesi yang langsung ditutup. Semua siswa aktif harus terisi, jadi tidak ada Alpa otomatis.
+create or replace function public."simpanSusulan"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare akun public.users := private.masuk('guru','admin'); j public.jadwal; hari date; v_id text; r jsonb; terkirim text[]; seharusnya text[];
+begin
+  if coalesce(jsonb_typeof(data -> 'rows'), '') <> 'array' or jsonb_array_length(data -> 'rows') not between 1 and 500 then
+    perform private.gagal('invalid-argument', 'Isi absensi siswa lebih dulu.');
+  end if;
+  j := private.jadwal_susulan(akun, data);
+  hari := (data ->> 'tanggal')::date;
+  for r in select value from jsonb_array_elements(data -> 'rows') loop
+    if coalesce(r ->> 'status', '') not in ('hadir','terlambat','izin','sakit','alpa') then
+      perform private.gagal('invalid-argument', 'Status absensi tidak valid.');
+    end if;
+    perform private.teks(r, 'keterangan', 'Keterangan izin atau sakit', r ->> 'status' in ('izin','sakit'));
+  end loop;
+  select array_agg(e ->> 'id_siswa' order by e ->> 'id_siswa') into terkirim from jsonb_array_elements(data -> 'rows') e;
+  select array_agg(id order by id) into seharusnya from public.siswa where id_kelas = j.id_kelas and status_siswa = 'aktif';
+  if terkirim is distinct from seharusnya then
+    perform private.gagal('failed-precondition', 'Daftar siswa kelas ini sudah berubah. Buka ulang lalu isi lagi.');
+  end if;
+  v_id := j.id || '_' || hari::text;
+  insert into public.sesi_absensi(id, id_jadwal, id_kelas, id_guru, id_mapel, tanggal, jam_dibuka, jam_ditutup, batas_tepat_waktu,
+    status_sesi, mode_absensi, ditutup_pada, susulan_oleh)
+  values (v_id, j.id, j.id_kelas, j.id_guru, j.id_mapel, hari, private.pada(hari, j.jam_mulai), private.pada(hari, j.jam_selesai),
+    private.pada(hari, j.jam_selesai), 'ditutup', 'manual', now(), akun.nama)
+  on conflict (id) do nothing;
+  if not found then perform private.gagal('already-exists', 'Absensi pelajaran ini sudah ada.'); end if;
+  -- Izin yang sama dengan catatan gerbang tetap mengikuti gerbang bila nanti diubah.
+  insert into public.absensi(id, id_sesi, id_siswa, status_absensi, jam_absen, dicatat_oleh, keterangan, dikunci, dari_gerbang)
+  select v_id || '_' || (e ->> 'id_siswa'), v_id, e ->> 'id_siswa', e ->> 'status', private.pada(hari, j.jam_mulai), akun.role,
+    coalesce(btrim(e ->> 'keterangan'), ''), true, e ->> 'status' in ('izin','sakit') and exists (select 1 from public.absensi_harian h
+      where h.tanggal = hari and h.id_siswa = e ->> 'id_siswa' and h.status_absensi = e ->> 'status' and h.keterangan = btrim(e ->> 'keterangan'))
+  from jsonb_array_elements(data -> 'rows') e;
+  insert into public.notifikasi(uid_penerima, judul, isi)
+  select s.uid, 'Anda dicatat Alpa', (select nama_mapel from public.mata_pelajaran where id = j.id_mapel) || ' ' || to_char(hari, 'DD/MM/YYYY') || ' (absensi susulan).'
+  from public.absensi a join public.siswa s on s.id = a.id_siswa where a.id_sesi = v_id and a.status_absensi = 'alpa' and s.uid is not null;
+  if akun.role = 'admin' then
+    perform private.beri_tahu((select uid from public.guru where id = j.id_guru), 'Absensi susulan diisi admin',
+      (select nama_mapel from public.mata_pelajaran where id = j.id_mapel) || ' ' || (select nama_kelas from public.kelas where id = j.id_kelas)
+      || ' ' || to_char(hari, 'DD/MM/YYYY') || '.');
+  end if;
+  return jsonb_build_object('id_sesi', v_id);
 end $$;
 
 -- ========================================================== Cadangan data
@@ -1706,7 +1800,7 @@ begin
     where n.nspname = 'private' or (n.nspname = 'public' and p.proname in ('profilSaya','notifikasiSaya','tandaiDibaca','dataMaster',
       'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','imporGuru','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
-      'filterRekap','berandaData','pantauSesi','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
+      'filterRekap','berandaData','pantauSesi','siapkanSusulan','simpanSusulan','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
       'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','hariLibur','simpanLibur','hapusLibur','cadanganData','pulihkanCadangan')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);
     if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun','pulihkanCadangan') then

@@ -505,6 +505,8 @@ class _SessionScreenState extends State<SessionScreen> {
                 : 'Ringkasan sesi',
           ),
           Text('${session['kelas']} · ${session['guru']} · ${clockWib(start)}'),
+          if (session['susulan'] != null)
+            Text('Absensi susulan, diisi ${session['susulan']}.'),
           const SizedBox(height: 12),
           if (open && widget.token != null) ...[
             if (time > 0) ...[
