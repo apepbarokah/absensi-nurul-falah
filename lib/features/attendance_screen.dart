@@ -11,8 +11,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../auth_service.dart';
+import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
 import '../core/widgets/motion.dart';
+import '../core/widgets/segment_tabs.dart';
+import '../core/widgets/tiles.dart';
 import '../core/widgets/responsive_data.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
@@ -56,6 +59,23 @@ class _TeacherScreenState extends State<TeacherScreen> {
   void _refresh() => setState(() {
     _future = _load();
   });
+
+  Future<void> _pickDate() async {
+    final current = toWib();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(current.year - 1),
+      lastDate: DateTime(current.year + 1, 12, 31),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _date = picked;
+        _schedule = null;
+      });
+    }
+  }
+
   Future<void> _open({String? existing, bool manual = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -111,170 +131,224 @@ class _TeacherScreenState extends State<TeacherScreen> {
         final selected = today
             .where((row) => row['id'] == _schedule)
             .firstOrNull;
+        final now = toWib();
+        final isToday = dateKey(_date) == dateKey(now);
+        final clock = now.toIso8601String().substring(11, 16);
+        String state(RowData row) {
+          final id = '${row['id']}_${dateKey(_date)}';
+          if (sessions.any((item) => item['id'] == id)) return 'Sudah diabsen';
+          if (!isToday) return '';
+          if (valueOf(row, 'jam_selesai').compareTo(clock) <= 0) {
+            return 'Sudah lewat';
+          }
+          return valueOf(row, 'jam_mulai').compareTo(clock) <= 0
+              ? 'Berlangsung'
+              : 'Belum mulai';
+        }
+
+        final ready = !_busy && selected != null && isToday;
+        today.sort(
+          (a, b) => valueOf(a, 'jam_mulai').compareTo(valueOf(b, 'jam_mulai')),
+        );
         return ListView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(16),
           children: [
-            const SectionHeader('Buat QR absensi'),
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xFFF5F8FF),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Tanggal absensi',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 6),
-                    OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              final current = toWib();
-                              final picked = await showDatePicker(
-                                context: context,
-                                initialDate: _date,
-                                firstDate: DateTime(current.year - 1),
-                                lastDate: DateTime(current.year + 1, 12, 31),
-                              );
-                              if (picked != null && mounted) {
-                                setState(() {
-                                  _date = picked;
-                                  _schedule = null;
-                                });
-                              }
-                            },
-                      icon: const Icon(Icons.calendar_today_outlined),
-                      label: Text(dateKey(_date).split('-').reversed.join('/')),
-                    ),
-                    if (today.isEmpty)
-                      const Text('Tidak ada jadwal mengajar pada tanggal ini.'),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
             for (final session in sessions.where(
               (item) => item['status_sesi'] == 'aktif',
             ))
               Card(
+                color: Brand.blue,
                 child: ListTile(
-                  title: Text('Sesi aktif · ${session['mapel']}'),
+                  textColor: Colors.white,
+                  iconColor: Colors.white,
+                  leading: const Icon(Icons.sensors_outlined),
+                  title: Text(
+                    'Sesi sedang berjalan · ${session['mapel']}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   subtitle: Text(valueOf(session, 'kelas')),
-                  trailing: TextButton(
+                  trailing: FilledButton(
                     onPressed: _busy
                         ? null
                         : () => _open(
                             existing: valueOf(session, 'id'),
                             manual: session['mode_absensi'] == 'manual',
                           ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Brand.blueInk,
+                    ),
                     child: const Text('Lanjutkan'),
                   ),
                 ),
               ),
-            if (today.isNotEmpty)
+            Row(
+              children: [
+                const Expanded(child: SectionHeader('Pilih pelajaran')),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pickDate,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  label: Text(
+                    isToday
+                        ? 'Hari ini'
+                        : dateKey(_date).split('-').reversed.join('/'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (today.isEmpty)
+              const EmptyState(
+                icon: Icons.event_busy_outlined,
+                title: 'Tidak ada jadwal mengajar pada tanggal ini.',
+              ),
+            for (final row in today)
+              _LessonTile(
+                row: row,
+                state: state(row),
+                selected: row['id'] == _schedule,
+                onTap: _busy
+                    ? null
+                    : () => setState(() => _schedule = valueOf(row, 'id')),
+              ),
+            if (today.isNotEmpty) ...[
+              const SizedBox(height: 6),
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DropdownButtonFormField<String>(
-                        key: ValueKey(dateKey(_date)),
-                        initialValue: selected?['id'] as String?,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Jadwal mengajar',
-                        ),
-                        items: [
-                          for (final item in today)
-                            DropdownMenuItem(
-                              value: valueOf(item, 'id'),
-                              child: Text(
-                                '${item['jam_mulai']}–${item['jam_selesai']} · ${item['mapel']} · ${item['kelas']}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: _busy
-                            ? null
-                            : (value) => setState(() => _schedule = value),
-                      ),
-                      if (selected != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: Text(
-                            '${selected['kelas']} · ${selected['mapel']} · ${selected['jam_mulai']}–${selected['jam_selesai']} WIB',
-                          ),
-                        ),
-                      const SizedBox(height: 20),
-                      const Text('Durasi QR'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final time in [5, 10, 15, 30])
-                            ChoiceChip(
-                              label: Text('$time menit'),
-                              selected: _duration == time,
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => setState(() => _duration = time),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      const Text('Batas tepat waktu'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final time in [5, 10, 15])
-                            ChoiceChip(
-                              label: Text('$time menit'),
-                              selected: _late == time,
-                              onSelected: _busy
-                                  ? null
-                                  : (_) => setState(() => _late = time),
-                            ),
-                        ],
-                      ),
-                      const Text(
-                        'QR hanya dapat dibuka pada tanggal dan jam pelajaran yang dipilih.',
-                      ),
-                      const SizedBox(height: 20),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: FilledButton.icon(
-                          onPressed:
-                              _busy ||
-                                  selected == null ||
-                                  dateKey(_date) != dateKey(toWib())
-                              ? null
-                              : _open,
-                          icon: const Icon(Icons.qr_code_2_outlined),
-                          label: Text(_busy ? 'Memproses…' : 'Buat QR absensi'),
+                      const Text('Durasi QR', style: _label),
+                      const SizedBox(height: 8),
+                      SegmentTabs(
+                        labels: const ['5 mnt', '10 mnt', '15 mnt', '30 mnt'],
+                        selected: const [5, 10, 15, 30].indexOf(_duration),
+                        onChanged: (index) => setState(
+                          () => _duration = const [5, 10, 15, 30][index],
                         ),
                       ),
-                      OutlinedButton.icon(
-                        onPressed:
-                            _busy ||
-                                selected == null ||
-                                dateKey(_date) != dateKey(toWib())
-                            ? null
-                            : () => _open(manual: true),
-                        icon: const Icon(Icons.fact_check_outlined),
-                        label: const Text('Absen manual'),
+                      const SizedBox(height: 14),
+                      const Text('Batas tepat waktu', style: _label),
+                      const SizedBox(height: 8),
+                      SegmentTabs(
+                        labels: const ['5 mnt', '10 mnt', '15 mnt'],
+                        selected: const [5, 10, 15].indexOf(_late),
+                        onChanged: (index) =>
+                            setState(() => _late = const [5, 10, 15][index]),
                       ),
                     ],
                   ),
                 ),
               ),
+              PressScale(
+                child: FilledButton.icon(
+                  onPressed: ready ? _open : null,
+                  icon: const Icon(Icons.qr_code_2_outlined),
+                  label: Text(_busy ? 'Memproses…' : 'Buat QR absensi'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: ready ? () => _open(manual: true) : null,
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Absen manual'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                !isToday
+                    ? 'QR hanya bisa dibuat pada hari pelajaran.'
+                    : selected == null
+                    ? 'Ketuk satu pelajaran di atas dulu.'
+                    : 'QR hanya dapat dibuka selama jam pelajaran.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: Brand.muted),
+              ),
+            ],
           ],
         );
       },
     );
   }
+}
+
+const _label = TextStyle(fontWeight: FontWeight.w700);
+
+/// Satu pelajaran yang bisa dipilih dengan sekali ketuk.
+class _LessonTile extends StatelessWidget {
+  const _LessonTile({
+    required this.row,
+    required this.state,
+    required this.selected,
+    required this.onTap,
+  });
+  final RowData row;
+  final String state;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    child: PressScale(
+      child: Card(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: selected ? Brand.blue : Colors.transparent,
+            width: 2,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Column(
+                  children: [
+                    Text(valueOf(row, 'jam_mulai'), style: _label),
+                    Text(
+                      valueOf(row, 'jam_selesai'),
+                      style: const TextStyle(fontSize: 12, color: Brand.muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(valueOf(row, 'mapel'), style: _label),
+                      Text(
+                        [
+                          valueOf(row, 'kelas'),
+                          state,
+                        ].where((part) => part.isNotEmpty).join(' · '),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: state == 'Berlangsung'
+                              ? Brand.blue
+                              : Brand.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected
+                      ? Icons.check_circle_outlined
+                      : Icons.circle_outlined,
+                  color: selected ? Brand.blue : Brand.line,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class SessionScreen extends StatefulWidget {
@@ -308,6 +382,9 @@ class _SessionScreenState extends State<SessionScreen> {
   bool _awake = false;
   bool _active = false;
   bool _polling = false;
+
+  /// Saringan daftar: 0 semua, 1 belum tercatat, 2 sudah.
+  int _who = 0;
   Timer? _ticker;
   Timer? _expiry;
   Timer? _poll;
@@ -403,6 +480,28 @@ class _SessionScreenState extends State<SessionScreen> {
           )
         : QrDisplay(data: value, size: size),
   );
+  Future<void> _fullscreen(String title) => showDialog<void>(
+    context: context,
+    builder: (context) => Dialog.fullscreen(
+      child: Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: Center(
+          child: LayoutBuilder(
+            builder: (context, box) =>
+                _liveQr(math.min(box.maxWidth, box.maxHeight) * .85),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _copy() async {
+    final code = _qr.value;
+    if (code == null) return;
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) showAppSnackbar(context, 'Kode demo disalin.');
+  }
+
   Future<void> _extend() async {
     setState(() => _busy = true);
     try {
@@ -497,8 +596,16 @@ class _SessionScreenState extends State<SessionScreen> {
           (widget.role == AppRole.admin ||
               (widget.role == AppRole.guru && owner));
       final correctable = data['bisa_dikoreksi'] == true;
+      final present = roster.length - missing;
+      final filtered = [
+        for (final row in roster)
+          if (!open ||
+              _who == 0 ||
+              (row['status_absensi'] == null) == (_who == 1))
+            row,
+      ];
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         children: [
           SectionHeader(
             open
@@ -510,128 +617,122 @@ class _SessionScreenState extends State<SessionScreen> {
             Text('Absensi susulan, diisi ${session['susulan']}.'),
           const SizedBox(height: 12),
           if (open && widget.token != null) ...[
-            if (time > 0) ...[
+            if (time > 0)
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(18),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      LayoutBuilder(
-                        builder: (context, size) => Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .primaryContainer,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: _liveQr(math.min(230, size.maxWidth - 16)),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox.square(
-                        dimension: 78,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Positioned.fill(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 5,
-                                value: (time / math.max(1, end - start))
-                                    .clamp(0, 1)
-                                    .toDouble(),
-                                semanticsLabel: 'Sisa waktu QR',
-                              ),
-                            ),
-                            Text(
-                              countdown,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          ],
+                      Center(
+                        child: LayoutBuilder(
+                          builder: (context, size) =>
+                              _liveQr(math.min(250, size.maxWidth)),
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text('Waktu tersisa'),
+                      Text(
+                        countdown,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const Text(
+                        'Waktu tersisa',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Brand.muted),
+                      ),
+                      const SizedBox(height: 10),
+                      LinearProgressIndicator(
+                        value: (time / math.max(1, end - start))
+                            .clamp(0, 1)
+                            .toDouble(),
+                        minHeight: 8,
+                        borderRadius: BorderRadius.circular(4),
+                        backgroundColor: Brand.page,
+                        semanticsLabel: 'Sisa waktu QR',
+                      ),
+                      const SizedBox(height: 14),
+                      ActionTiles([
+                        (
+                          icon: Icons.fullscreen_outlined,
+                          label: 'Layar penuh',
+                          onTap: () => _fullscreen(valueOf(session, 'mapel')),
+                        ),
+                        (
+                          icon: Icons.more_time_outlined,
+                          label: 'Tambah 5 menit',
+                          onTap: _busy ? null : _extend,
+                        ),
+                        if (demoMode)
+                          (
+                            icon: Icons.copy_outlined,
+                            label: 'Salin kode demo',
+                            onTap: _copy,
+                          ),
+                      ]),
                     ],
                   ),
                 ),
-              ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (context) => Dialog.fullscreen(
-                        child: Scaffold(
-                          appBar: AppBar(
-                            title: Text(valueOf(session, 'mapel')),
-                          ),
-                          body: Center(
-                            child: LayoutBuilder(
-                              builder: (context, box) => _liveQr(
-                                math.min(box.maxWidth, box.maxHeight) * .85,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    child: const Text('Tampilkan layar penuh'),
-                  ),
-                  TextButton(
-                    onPressed: _busy ? null : _extend,
-                    child: const Text('Tambah 5 menit'),
-                  ),
-                  if (demoMode)
-                    TextButton(
-                      onPressed: () async {
-                        final code = _qr.value;
-                        if (code == null) return;
-                        await Clipboard.setData(ClipboardData(text: code));
-                        if (context.mounted) {
-                          showAppSnackbar(context, 'Kode demo disalin.');
-                        }
-                      },
-                      child: const Text('Salin kode demo'),
-                    ),
-                ],
-              ),
-            ] else
+              )
+            else
               const Text('QR telah berakhir.'),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                onPressed: _busy ? null : () => _close(missing),
-                child: const Text('Tutup sesi'),
-              ),
+            const SizedBox(height: 4),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _close(missing),
+              icon: const Icon(Icons.stop_circle_outlined),
+              label: const Text('Tutup sesi'),
             ),
           ],
           if (open && owner && session['mode_absensi'] == 'manual')
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                onPressed: _busy ? null : () => _close(missing),
-                child: const Text('Selesaikan absensi manual'),
-              ),
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _close(missing),
+              icon: const Icon(Icons.done_all_outlined),
+              label: const Text('Selesaikan absensi manual'),
             ),
           const SizedBox(height: 16),
           SectionHeader(
             open && owner ? 'Daftar absensi kelas' : 'Daftar kehadiran',
           ),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final status in AttendanceStatus.values)
-                Chip(
-                  label: Text(
-                    '${status.label} ${roster.where((item) => item['status_absensi'] == status.name).length}',
-                  ),
-                ),
-              if (open) Chip(label: Text('Belum $missing')),
-            ],
-          ),
+          const SizedBox(height: 4),
+          Text('$present dari ${roster.length} siswa sudah tercatat'),
+          const SizedBox(height: 8),
+          PersentaseBar(fraction: roster.isEmpty ? 0 : present / roster.length),
+          const SizedBox(height: 12),
+          CountTiles([
+            for (final status in AttendanceStatus.values)
+              (
+                key: status.name,
+                label: status.label,
+                value: roster
+                    .where((item) => item['status_absensi'] == status.name)
+                    .length,
+                color: status.color,
+              ),
+            if (open)
+              (
+                key: 'belum',
+                label: 'Belum',
+                value: missing,
+                color: Brand.muted,
+              ),
+          ]),
+          const SizedBox(height: 12),
+          if (open && roster.isNotEmpty) ...[
+            SegmentTabs(
+              labels: [
+                'Semua ${roster.length}',
+                'Belum $missing',
+                'Sudah $present',
+              ],
+              selected: _who,
+              onChanged: (index) => setState(() => _who = index),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (correctable && roster.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -646,57 +747,65 @@ class _SessionScreenState extends State<SessionScreen> {
               icon: Icons.groups_outlined,
               title: 'Kelas belum memiliki siswa.',
             ),
-          for (final row in roster)
-            Card(
-              child: ListTile(
-                title: Text(valueOf(row, 'siswa')),
-                onTap: row['lampiran'] == null
-                    ? null
-                    : () => shareAttachment(
-                        context,
-                        widget.api,
-                        valueOf(row, 'id'),
+          if (filtered.isNotEmpty)
+            GroupCard([
+              for (final row in filtered)
+                ListTile(
+                  leading: AvatarInisial(valueOf(row, 'siswa'), radius: 20),
+                  title: Text(valueOf(row, 'siswa'), style: _label),
+                  onTap: row['lampiran'] == null
+                      ? null
+                      : () => shareAttachment(
+                          context,
+                          widget.api,
+                          valueOf(row, 'id'),
+                        ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        [
+                          row['status_absensi'] == null &&
+                                  row['jam_datang'] != null
+                              ? '${valueOf(row, 'nisn')} · Datang ${clockWib(row['jam_datang'])}'
+                              : valueOf(row, 'keterangan').isEmpty
+                              ? valueOf(row, 'nisn')
+                              : valueOf(row, 'keterangan'),
+                          if (row['koreksi'] case final Map fix)
+                            'Dikoreksi ${fix['oleh']}, sebelumnya ${parseStatus(fix['dari'])?.label ?? '-'}',
+                        ].join('\n'),
+                        style: const TextStyle(fontSize: 12),
                       ),
-                subtitle: Text(
-                  [
-                    row['status_absensi'] == null && row['jam_datang'] != null
-                        ? '${valueOf(row, 'nisn')} · Datang ${clockWib(row['jam_datang'])}'
-                        : valueOf(row, 'keterangan').isEmpty
-                        ? valueOf(row, 'nisn')
-                        : valueOf(row, 'keterangan'),
-                    if (row['koreksi'] case final Map fix)
-                      'Dikoreksi ${fix['oleh']}, sebelumnya ${parseStatus(fix['dari'])?.label ?? '-'}',
-                  ].join('\n'),
+                      const SizedBox(height: 4),
+                      StatusBadge(status: parseStatus(row['status_absensi'])),
+                    ],
+                  ),
+                  trailing: correctable || (editable && row['dikunci'] != true)
+                      ? IconButton(
+                          tooltip: correctable
+                              ? 'Koreksi absensi'
+                              : 'Catat absensi manual',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () async {
+                            if (await _editAttendance(
+                                  context,
+                                  widget.api,
+                                  widget.id,
+                                  valueOf(row, 'id_siswa'),
+                                  valueOf(row, 'siswa'),
+                                  valueOf(row, 'status_absensi'),
+                                  valueOf(row, 'keterangan'),
+                                  correctable || widget.role == AppRole.guru,
+                                  correctable,
+                                ) &&
+                                mounted) {
+                              _refresh();
+                            }
+                          },
+                        )
+                      : null,
                 ),
-                leading: parseStatus(row['status_absensi']) == null
-                    ? const Icon(Icons.person_outlined)
-                    : StatusChip(status: parseStatus(row['status_absensi'])!),
-                trailing: correctable || (editable && row['dikunci'] != true)
-                    ? IconButton(
-                        tooltip: correctable
-                            ? 'Koreksi absensi'
-                            : 'Catat absensi manual',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () async {
-                          if (await _editAttendance(
-                                context,
-                                widget.api,
-                                widget.id,
-                                valueOf(row, 'id_siswa'),
-                                valueOf(row, 'siswa'),
-                                valueOf(row, 'status_absensi'),
-                                valueOf(row, 'keterangan'),
-                                correctable || widget.role == AppRole.guru,
-                                correctable,
-                              ) &&
-                              mounted) {
-                            _refresh();
-                          }
-                        },
-                      )
-                    : null,
-              ),
-            ),
+            ]),
           if (widget.onDone != null)
             Align(
               alignment: Alignment.centerLeft,
@@ -1114,39 +1223,49 @@ class _StudentScannerState extends State<StudentScanner> {
     }
     if (_preview case final RowData preview) {
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         children: [
           const SectionHeader('Konfirmasi kehadiran'),
-          Card(
-            child: Column(
-              children: [
-                for (final entry in {
-                  'Mata pelajaran': 'mapel',
-                  'Kelas': 'kelas',
-                  'Guru': 'guru',
-                }.entries)
-                  ListTile(
-                    title: Text(entry.key),
-                    subtitle: Text(valueOf(preview, entry.value)),
-                  ),
-                ListTile(
-                  title: const Text('Tanggal dan jam'),
-                  subtitle: Text(
-                    '${dateKey(toWib(preview['tanggal']))} · ${clockWib(preview['jam_dibuka'])}',
-                  ),
-                  trailing: StatusChip(
-                    status:
-                        parseStatus(preview['status']) ??
-                        AttendanceStatus.hadir,
-                  ),
+          const SizedBox(height: 4),
+          const Text('Pastikan pelajarannya benar.'),
+          const SizedBox(height: 12),
+          GroupCard([
+            for (final (icon, label, value) in [
+              (
+                Icons.menu_book_outlined,
+                'Mata pelajaran',
+                valueOf(preview, 'mapel'),
+              ),
+              (Icons.meeting_room_outlined, 'Kelas', valueOf(preview, 'kelas')),
+              (Icons.badge_outlined, 'Guru', valueOf(preview, 'guru')),
+              (
+                Icons.schedule_outlined,
+                'Tanggal dan jam',
+                '${longDate(toWib(preview['tanggal']))} · ${clockWib(preview['jam_dibuka'])}',
+              ),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(
+                  label,
+                  style: const TextStyle(fontSize: 12, color: Brand.muted),
                 ),
-              ],
+                subtitle: Text(value, style: _label),
+              ),
+            ListTile(
+              title: const Text('Akan dicatat'),
+              trailing: StatusBadge(
+                status:
+                    parseStatus(preview['status']) ?? AttendanceStatus.hadir,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: () => _send(confirm: true),
-            child: const Text('Konfirmasi kehadiran'),
+          ], indent: 56),
+          const SizedBox(height: 8),
+          PressScale(
+            child: FilledButton(
+              onPressed: () => _send(confirm: true),
+              child: const Text('Konfirmasi kehadiran'),
+            ),
           ),
           TextButton(onPressed: _reset, child: const Text('Batal')),
         ],
@@ -1213,48 +1332,56 @@ class _StudentScannerState extends State<StudentScanner> {
       );
     }
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       children: [
-        const SectionHeader('Pindai QR absensi'),
-        const SizedBox(height: 16),
         Card(
-          color: const Color(0xFFF7FAFF),
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Icon(
+                  child: FadeSlideIn(
+                    child: Container(
+                      padding: const EdgeInsets.all(28),
+                      decoration: const BoxDecoration(
+                        color: Brand.page,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
                         Icons.qr_code_scanner_outlined,
-                        size: 38,
-                        color: Theme.of(context).colorScheme.primary,
+                        size: 64,
+                        color: Brand.ink,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Pindai QR guru di kelas, atau QR datang dan pulang di gerbang.',
-                  textAlign: TextAlign.center,
-                ),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () => setState(() => _showCamera = true),
-                  icon: const Icon(Icons.camera_alt_outlined),
-                  label: const Text('Buka kamera'),
+                const Center(child: SectionHeader('Pindai QR absensi')),
+                const SizedBox(height: 16),
+                PressScale(
+                  child: FilledButton.icon(
+                    onPressed: () => setState(() => _showCamera = true),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Buka kamera'),
+                  ),
                 ),
               ],
             ),
           ),
         ),
+        const GroupCard([
+          ListTile(
+            leading: Icon(Icons.meeting_room_outlined),
+            title: Text('Di kelas', style: _label),
+            subtitle: Text('Pindai QR dari guru, lalu konfirmasi.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.sensor_door_outlined),
+            title: Text('Di gerbang', style: _label),
+            subtitle: Text('Pindai QR datang atau pulang. Langsung tercatat.'),
+          ),
+        ], indent: 56),
         if (demoMode) ...[
           const SizedBox(height: 24),
           TextField(

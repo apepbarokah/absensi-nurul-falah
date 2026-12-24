@@ -8,7 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/segment_tabs.dart';
+import '../core/widgets/tiles.dart';
 import '../core/widgets/responsive_data.dart';
 import 'holiday_screen.dart';
 import 'report_export.dart';
@@ -327,39 +330,36 @@ class _GateScreenState extends State<GateScreen> {
           .toList();
       final missing = all.where((row) => _matches(row, 'belum')).length;
       return ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         children: [
-          const SectionHeader('Absensi gerbang'),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _pickDate,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(_shortDate(_date)),
-              ),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _export,
-                icon: const Icon(Icons.table_chart_outlined, size: 16),
-                label: const Text('Ekspor Excel'),
-              ),
-              if (widget.admin)
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _settings(settings),
-                  icon: const Icon(Icons.schedule_outlined, size: 16),
-                  label: const Text('Atur jam'),
-                ),
-              if (widget.admin)
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _holidays,
-                  icon: const Icon(Icons.event_busy_outlined, size: 16),
-                  label: const Text('Hari libur'),
-                ),
-            ],
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _pickDate,
+            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            label: Text(
+              _today ? 'Hari ini, ${longDate(_date)}' : longDate(_date),
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
+          ActionTiles([
+            (
+              icon: Icons.table_chart_outlined,
+              label: 'Ekspor Excel',
+              onTap: _busy ? null : _export,
+            ),
+            if (widget.admin) ...[
+              (
+                icon: Icons.schedule_outlined,
+                label: 'Atur jam',
+                onTap: _busy ? null : () => _settings(settings),
+              ),
+              (
+                icon: Icons.event_busy_outlined,
+                label: 'Hari libur',
+                onTap: _busy ? null : _holidays,
+              ),
+            ],
+          ]),
+          const SizedBox(height: 14),
           if (holiday != null) ...[
             HolidayNotice(
               '$holiday',
@@ -379,20 +379,12 @@ class _GateScreenState extends State<GateScreen> {
                 padding: const EdgeInsets.all(18),
                 child: Column(
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final entry in const {
-                          'datang': 'QR Datang',
-                          'pulang': 'QR Pulang',
-                        }.entries)
-                          ChoiceChip(
-                            label: Text(entry.value),
-                            selected: kind == entry.key,
-                            onSelected: (_) =>
-                                setState(() => _kind = entry.key),
-                          ),
-                      ],
+                    SegmentTabs(
+                      labels: const ['QR Datang', 'QR Pulang'],
+                      selected: kind == 'datang' ? 0 : 1,
+                      onChanged: (index) => setState(
+                        () => _kind = index == 0 ? 'datang' : 'pulang',
+                      ),
                     ),
                     const SizedBox(height: 12),
                     GateQr(
@@ -413,29 +405,32 @@ class _GateScreenState extends State<GateScreen> {
             ),
             const SizedBox(height: 16),
           ],
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final entry in {
-                '': 'Semua',
+          CountTiles(
+            [
+              for (final (key, label, color) in [
+                ('', 'Semua', Brand.ink),
                 for (final status in AttendanceStatus.values)
-                  status.name: status.label,
-                'belum': _today ? 'Belum datang' : 'Tanpa catatan',
-                'pulang': 'Sudah pulang',
-                'belum_pulang': 'Belum absen pulang',
-              }.entries)
-                ChoiceChip(
-                  label: Text(
-                    '${entry.value} ${inClass.where((row) => _matches(row, entry.key)).length}',
-                  ),
-                  selected: _filter == entry.key,
-                  onSelected: (_) => setState(() {
-                    _filter = entry.key;
-                    _limit = 30;
-                  }),
+                  (status.name, status.label, status.color),
+                (
+                  'belum',
+                  _today ? 'Belum datang' : 'Tanpa catatan',
+                  Brand.muted,
+                ),
+                ('pulang', 'Sudah pulang', Brand.blue),
+                ('belum_pulang', 'Belum pulang', Brand.line),
+              ])
+                (
+                  key: key,
+                  label: label,
+                  value: inClass.where((row) => _matches(row, key)).length,
+                  color: color,
                 ),
             ],
+            selected: _filter,
+            onSelected: (key) => setState(() {
+              _filter = key;
+              _limit = 30;
+            }),
           ),
           const SizedBox(height: 12),
           Row(
@@ -501,23 +496,32 @@ class _GateScreenState extends State<GateScreen> {
               icon: Icons.groups_outlined,
               title: 'Tidak ada siswa untuk pilihan ini.',
             ),
-          for (final row in shown.take(_limit))
-            Card(
-              child: ListTile(
-                leading: parseStatus(row['status_absensi']) == null
-                    ? const Icon(Icons.person_outlined)
-                    : StatusChip(status: parseStatus(row['status_absensi'])!),
-                title: Text(valueOf(row, 'siswa')),
-                subtitle: Text(_detail(row)),
-                trailing: widget.admin
-                    ? IconButton(
-                        tooltip: 'Ubah catatan ${valueOf(row, 'siswa')}',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: _busy ? null : () => _edit(row),
-                      )
-                    : null,
-              ),
-            ),
+          if (shown.isNotEmpty)
+            GroupCard([
+              for (final row in shown.take(_limit))
+                ListTile(
+                  leading: AvatarInisial(valueOf(row, 'siswa'), radius: 20),
+                  title: Text(
+                    valueOf(row, 'siswa'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_detail(row), style: const TextStyle(fontSize: 12)),
+                      const SizedBox(height: 4),
+                      StatusBadge(status: parseStatus(row['status_absensi'])),
+                    ],
+                  ),
+                  trailing: widget.admin
+                      ? IconButton(
+                          tooltip: 'Ubah catatan ${valueOf(row, 'siswa')}',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: _busy ? null : () => _edit(row),
+                        )
+                      : null,
+                ),
+            ]),
           if (shown.length > _limit)
             TextButton(
               onPressed: () => setState(() => _limit += 30),
@@ -648,14 +652,23 @@ class _GateQrState extends State<GateQr> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      _live(230),
+      Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          border: Border.all(color: Brand.line),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: _live(230),
+      ),
       Wrap(
         spacing: 8,
         alignment: WrapAlignment.center,
         children: [
-          TextButton(
+          OutlinedButton.icon(
             onPressed: _fullscreen,
-            child: const Text('Tampilkan layar penuh'),
+            icon: const Icon(Icons.fullscreen_outlined),
+            label: const Text('Layar penuh'),
           ),
           if (demoMode)
             TextButton(onPressed: _copy, child: const Text('Salin kode demo')),

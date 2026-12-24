@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
 import '../core/widgets/segment_tabs.dart';
+import '../core/widgets/tiles.dart';
 import '../core/widgets/motion.dart';
 import '../core/widgets/responsive_data.dart';
 import 'account_batch_screen.dart';
@@ -564,7 +565,7 @@ class _MasterScreenState extends State<MasterScreen> {
           children: [
             if (lessons.isEmpty) const Text('Tidak ada jadwal pada hari ini.'),
             if (lessons.isNotEmpty)
-              _rows([
+              GroupCard([
                 for (final row in lessons)
                   ListTile(
                     leading: SizedBox(
@@ -615,19 +616,6 @@ class _MasterScreenState extends State<MasterScreen> {
   }
 
   static const _titleStyle = TextStyle(fontWeight: FontWeight.w700);
-
-  /// Baris-baris dalam satu kartu, dipisah garis tipis.
-  Widget _rows(List<Widget> items) => Card(
-    margin: const EdgeInsets.only(bottom: 10),
-    child: Column(
-      children: [
-        for (final (index, item) in items.indexed) ...[
-          if (index > 0) const Divider(height: 1, indent: 72),
-          item,
-        ],
-      ],
-    ),
-  );
 
   String _title(RowData row) => _value(row, switch (kind) {
     'jadwal' => 'id_mapel',
@@ -1027,7 +1015,7 @@ class _MasterScreenState extends State<MasterScreen> {
               ],
               mobileCards: [
                 if (data.isNotEmpty)
-                  _rows([
+                  GroupCard([
                     for (final row in data)
                       ListTile(
                         minTileHeight: 64,

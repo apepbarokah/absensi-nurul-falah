@@ -27,24 +27,28 @@ class SegmentTabs extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          AnimatedAlign(
-            alignment: Alignment(
-              labels.length < 2 ? 0 : -1 + 2 * selected / (labels.length - 1),
-              0,
-            ),
-            duration: still ? Duration.zero : const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            child: FractionallySizedBox(
-              widthFactor: 1 / labels.length,
-              heightFactor: 1,
-              child: const DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: Brand.ink,
-                  shape: StadiumBorder(),
+          // Tanpa penanda bila tidak ada yang cocok dengan pilihan di sini.
+          if (selected >= 0)
+            AnimatedAlign(
+              alignment: Alignment(
+                labels.length < 2 ? 0 : -1 + 2 * selected / (labels.length - 1),
+                0,
+              ),
+              duration: still
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: FractionallySizedBox(
+                widthFactor: 1 / labels.length,
+                heightFactor: 1,
+                child: const DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: Brand.ink,
+                    shape: StadiumBorder(),
+                  ),
                 ),
               ),
             ),
-          ),
           Row(
             children: [
               for (final (index, label) in labels.indexed)

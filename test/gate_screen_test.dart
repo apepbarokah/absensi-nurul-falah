@@ -119,7 +119,13 @@ void main() {
       expect(qr.data, contains('"token":"token-uji"'));
       expect(find.text('Alya Putri'), findsOneWidget);
       expect(find.textContaining('Datang 07.10 (telat 10 menit)'), findsOne);
-      expect(find.text('Terlambat 1'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('hitung-terlambat')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Ubah catatan Bagas Pratama'));
       await tester.pumpAndSettle();
       expect(find.text('Jam datang'), findsOneWidget);
