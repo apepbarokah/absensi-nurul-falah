@@ -45,6 +45,7 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 - Alpa harian tidak dibuat otomatis supaya hari libur tidak ikut tercatat. Admin menandainya setelah absen datang ditutup.
 - Izin dan sakit harian mengisi sesi pelajaran hari itu yang masih terbuka atau dibuka kemudian. Pada sesi yang sudah ditutup, hanya Alpa otomatis yang ikut berubah dan perubahannya masuk riwayat koreksi. Alpa yang dicatat guru tetap. Alpa harian tidak memengaruhi absensi pelajaran.
 - Mengubah atau menghapus izin harian ikut mengubah absensi pelajaran yang berasal dari izin itu. Sesi yang masih berjalan dikosongkan, dan sesi yang sudah ditutup kembali menjadi Alpa otomatis. Pelajaran yang sudah diisi atau dikoreksi langsung tidak ikut berubah.
+- Ekspor gerbang sampai 31 hari memuat rincian per hari. Rentang lebih panjang, paling lama satu tahun, hanya memuat jumlah per siswa. Siswa yang pindah kelas mendapat satu baris untuk tiap kelas.
 - Beranda admin dan kepala sekolah menampilkan ringkasan gerbang hari ini. Wali kelas melihat gerbang kelasnya sendiri dari beranda, tanpa hak mengubah.
 
 ## Tampilan

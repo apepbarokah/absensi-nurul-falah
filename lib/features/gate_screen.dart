@@ -32,6 +32,20 @@ String? gateSummary(Object? data) {
   ].join(' \u00b7 ');
 }
 
+/// Rentang ekspor gerbang. Semester ganjil mulai Juli, genap mulai Januari.
+(DateTime, DateTime) gatePeriod(String period, DateTime now) {
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final semester = DateTime.utc(now.year, now.month <= 6 ? 1 : 7);
+  return switch (period) {
+    'Semester ini' => (semester, today),
+    'Semester lalu' => (
+      DateTime.utc(semester.year, semester.month - 6),
+      semester.subtract(const Duration(days: 1)),
+    ),
+    _ => (DateTime.utc(now.year, now.month), today),
+  };
+}
+
 /// Absensi gerbang harian. Kepala sekolah dan wali kelas hanya melihat rekapnya.
 class GateScreen extends StatefulWidget {
   const GateScreen({super.key, required this.api, required this.admin});
@@ -110,28 +124,73 @@ class _GateScreenState extends State<GateScreen> {
 
   Future<void> _export() async {
     final now = toWib();
-    final range = await showDateRangePicker(
+    final period = await showDialog<String>(
       context: context,
-      firstDate: DateTime(now.year - 4),
-      lastDate: DateTime(now.year, now.month, now.day),
+      builder: (context) => SimpleDialog(
+        title: const Text('Periode ekspor'),
+        children: [
+          for (final option in const [
+            'Bulan ini',
+            'Semester ini',
+            'Semester lalu',
+            'Pilih tanggal',
+          ])
+            SimpleDialogOption(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              onPressed: () => Navigator.pop(context, option),
+              child: Text(option),
+            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Text(
+              'Rincian per hari disertakan untuk rentang hingga 31 hari. Rentang yang lebih panjang berisi jumlah per siswa.',
+            ),
+          ),
+        ],
+      ),
     );
-    if (range == null || !mounted) return;
+    if (period == null || !mounted) return;
+    var (start, end) = gatePeriod(period, now);
+    if (period == 'Pilih tanggal') {
+      final range = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(now.year - 4),
+        lastDate: DateTime(now.year, now.month, now.day),
+      );
+      if (range == null || !mounted) return;
+      (start, end) = (range.start, range.end);
+    }
     setState(() => _busy = true);
     try {
-      final from = dateKey(range.start);
-      final until = dateKey(range.end);
+      final from = dateKey(start);
+      final until = dateKey(end);
+      final totals =
+          DateTime.parse(until).difference(DateTime.parse(from)).inDays > 31;
       final result = await widget.api.call('rekapGerbang', {
         'dari': from,
         'sampai': until,
+        if (totals) 'ringkas': true,
         if (_class.isNotEmpty) 'kelas': _class,
       });
       final data = rows(result);
       if (!mounted) return;
-      if (data.isEmpty) {
+      final empty = totals
+          ? data.every(
+              (row) => AttendanceStatus.values.every(
+                (status) => ((row[status.name] as num?) ?? 0) == 0,
+              ),
+            )
+          : data.isEmpty;
+      if (empty) {
         showAppSnackbar(context, 'Belum ada catatan pada rentang ini.');
         return;
       }
-      final bytes = createGateExcel(data, from: from, until: until);
+      final bytes = createGateExcel(
+        data,
+        from: from,
+        until: until,
+        totals: totals,
+      );
       final anchor = context.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(
         ShareParams(

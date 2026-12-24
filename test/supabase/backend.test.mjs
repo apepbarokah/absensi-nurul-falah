@@ -367,6 +367,20 @@ try {
     assert.equal((await panggil('rekapGerbang', admin, { dari: lalu, sampai: '2026-12-03' })).rows.length, 1);
     assert.ok((await panggil('rekapGerbang', admin, { dari: lalu, kelas: 'xi-b' })).rows.every((r) => r.id_kelas === 'xi-b'));
     await panggil('rekapGerbang', admin, { dari: '2026-01-01', sampai: '2026-12-01' }, 'invalid-argument');
+    // Ringkasan per siswa menerima rentang panjang, dan siswa aktif tanpa catatan tetap tampil dengan nol.
+    const panjang = { dari: '2026-01-01', sampai: lalu, ringkas: true };
+    const padat = (await panggil('rekapGerbang', admin, panjang)).rows;
+    assert.equal(padat.length, baris.length);
+    const catat = (await sql("select status_absensi as s, menit_terlambat as m, jam_datang is not null and jam_pulang is null as t from absensi_harian where id_siswa = 'nara' and tanggal between '2026-01-01' and $1", [lalu]));
+    const nara = padat.find((r) => r.id_siswa === 'nara');
+    for (const s of ['hadir', 'terlambat', 'izin', 'sakit', 'alpa']) assert.equal(nara[s], catat.filter((r) => r.s === s).length);
+    assert.ok(nara.terlambat >= 1);
+    assert.deepEqual([nara.menit_terlambat, nara.tanpa_pulang], [catat.reduce((n, r) => n + r.m, 0), catat.filter((r) => r.t).length]);
+    assert.ok(padat.some((r) => r.hadir + r.terlambat + r.izin + r.sakit + r.alpa === 0));
+    await panggil('rekapGerbang', admin, { ...panjang, dari: '2024-01-01' }, 'invalid-argument');
+    await panggil('rekapGerbang', guru2, panjang, 'permission-denied');
+    const wali = (await panggil('rekapGerbang', guru, { ...panjang, kelas: 'xi-b' })).rows;
+    assert.ok(wali.length > 0 && wali.every((r) => r.id_kelas === 'uji'));
     assert.equal((await panggil('tandaiAlpaGerbang', admin, { tanggal: lalu })).alpa, baris.length - 1);
     assert.equal((await panggil('tandaiAlpaGerbang', admin, { tanggal: lalu })).alpa, 0);
     await panggil('tandaiAlpaGerbang', admin, { tanggal: '2999-01-01' }, 'failed-precondition');

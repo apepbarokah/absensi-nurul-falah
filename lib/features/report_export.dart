@@ -327,10 +327,12 @@ Future<Uint8List> createStudentPdf(List<RowData> data, ReportInfo info) async {
   return report.save();
 }
 
+/// [totals] berarti [data] sudah dihitung per siswa oleh server, tanpa rincian harian.
 Uint8List createGateExcel(
   List<RowData> data, {
   required String from,
   required String until,
+  bool totals = false,
 }) {
   final workbook = Excel.createExcel();
   final summary = workbook['Ringkasan'];
@@ -353,6 +355,21 @@ Uint8List createGateExcel(
       'Tanpa absen pulang',
     ].map(TextCellValue.new).toList(),
   );
+  if (totals) {
+    for (final row in data) {
+      summary.appendRow([
+        for (final key in const ['kelas', 'siswa', 'nisn'])
+          TextCellValue(valueOf(row, key)),
+        for (final key in [
+          for (final status in AttendanceStatus.values) status.name,
+          'menit_terlambat',
+          'tanpa_pulang',
+        ])
+          IntCellValue((row[key] as num?)?.toInt() ?? 0),
+      ]);
+    }
+    return _encodeGate(workbook);
+  }
   for (final room in _groups(data, 'id_kelas', 'kelas')) {
     for (final list in _groups(room, 'id_siswa', 'siswa')) {
       summary.appendRow([
@@ -411,6 +428,10 @@ Uint8List createGateExcel(
       TextCellValue(valueOf(row, 'keterangan')),
     ]);
   }
+  return _encodeGate(workbook);
+}
+
+Uint8List _encodeGate(Excel workbook) {
   workbook.delete('Sheet1');
   final bytes = workbook.encode();
   if (bytes == null) throw StateError('Excel gagal dibuat.');

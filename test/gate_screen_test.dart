@@ -220,6 +220,65 @@ void main() {
     );
   });
 
+  test('Periode ekspor gerbang mengikuti semester', () {
+    String range(String period, DateTime now) {
+      final (from, until) = gatePeriod(period, now);
+      return '${dateKey(from)} ${dateKey(until)}';
+    }
+
+    final december = DateTime.utc(2026, 12, 25, 23);
+    final january = DateTime.utc(2027, 1, 5);
+    expect(range('Bulan ini', december), '2026-12-01 2026-12-25');
+    expect(range('Semester ini', december), '2026-07-01 2026-12-25');
+    expect(range('Semester lalu', december), '2026-01-01 2026-06-30');
+    expect(range('Semester ini', january), '2027-01-01 2027-01-05');
+    expect(range('Semester lalu', january), '2026-07-01 2026-12-31');
+  });
+
+  testWidgets('Ekspor semester lalu meminta ringkasan per siswa', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    await _show(tester, GateScreen(api: api, admin: true), 360);
+    await tester.tap(find.text('Ekspor Excel'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Semester lalu'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last.$2['ringkas'], true);
+    expect(find.text('Belum ada catatan pada rentang ini.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('Excel gerbang satu semester berisi jumlah per siswa', () {
+    final book = Excel.decodeBytes(
+      createGateExcel(
+        [
+          {
+            'kelas': 'X IPA',
+            'siswa': 'Alya Putri',
+            'nisn': '0012345678',
+            'hadir': 90,
+            'terlambat': 5,
+            'izin': 2,
+            'sakit': 1,
+            'alpa': 3,
+            'menit_terlambat': 47,
+            'tanpa_pulang': 4,
+          },
+        ],
+        from: '2026-07-01',
+        until: '2026-12-25',
+        totals: true,
+      ),
+    );
+    expect(book.tables.keys, ['Ringkasan']);
+    expect(
+      book['Ringkasan'].rows[2].map((cell) => '${cell?.value}').join('|'),
+      'X IPA|Alya Putri|0012345678|90|5|2|1|3|47|4',
+    );
+  });
+
   test('Excel gerbang dapat dibuat', () async {
     final data = rows(await _FakeApi().call('rekapGerbang'));
     final bytes = createGateExcel(

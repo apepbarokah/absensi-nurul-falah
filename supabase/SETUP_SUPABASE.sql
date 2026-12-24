@@ -1387,13 +1387,29 @@ language plpgsql stable security definer set search_path = public, private, pg_t
 declare akun public.users := private.masuk('admin','kepala_sekolah','guru'); kelas_id text := private.kunci(data, 'kelas', false);
   dari date := private.tanggal(coalesce(data ->> 'dari', private.hari_ini()::text), 'Tanggal awal');
   sampai date := private.tanggal(coalesce(data ->> 'sampai', dari::text), 'Tanggal akhir');
+  -- Ringkasan menghitung per siswa di server, jadi rentangnya boleh sampai satu tahun.
+  ringkas boolean := coalesce(data ->> 'ringkas', '') = 'true';
+  batas integer := case when ringkas then 366 else 31 end;
 begin
-  if sampai < dari or sampai - dari > 31 then
-    perform private.gagal('invalid-argument', 'Pilih rentang paling lama 31 hari.');
+  if sampai < dari or sampai - dari > batas then
+    perform private.gagal('invalid-argument', case when ringkas then 'Pilih rentang paling lama satu tahun.' else 'Pilih rentang paling lama 31 hari.' end);
   end if;
   if akun.role = 'guru' then
     kelas_id := (private.guru_saya(akun.uid)).wali_kelas_id_kelas;
     if kelas_id is null then perform private.gagal('permission-denied', 'Rekap gerbang hanya untuk wali kelas.'); end if;
+  end if;
+  if ringkas then
+    return jsonb_build_object('rows', coalesce((
+      select jsonb_agg(to_jsonb(r) order by r.kelas, r.siswa, r.id_siswa) from (
+        select w.id as id_siswa, w.nama_siswa as siswa, w.nisn, k.id as id_kelas, k.nama_kelas as kelas,
+          count(*) filter (where h.status_absensi = 'hadir') as hadir, count(*) filter (where h.status_absensi = 'terlambat') as terlambat,
+          count(*) filter (where h.status_absensi = 'izin') as izin, count(*) filter (where h.status_absensi = 'sakit') as sakit,
+          count(*) filter (where h.status_absensi = 'alpa') as alpa, coalesce(sum(h.menit_terlambat), 0) as menit_terlambat,
+          count(*) filter (where h.jam_datang is not null and h.jam_pulang is null) as tanpa_pulang
+        from public.siswa w left join public.absensi_harian h on h.id_siswa = w.id and h.tanggal between dari and sampai
+          join public.kelas k on k.id = coalesce(h.id_kelas, w.id_kelas)
+        where (kelas_id is null or k.id = kelas_id) and (h.id is not null or w.status_siswa = 'aktif')
+        group by w.id, k.id) r), '[]'));
   end if;
   return jsonb_build_object('pengaturan', (select to_jsonb(p) - 'id' from public.pengaturan_gerbang p),
     'hari_ini', private.hari_ini(), 'rows', coalesce((
