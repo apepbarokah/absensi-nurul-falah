@@ -56,7 +56,7 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 39);
+    assert.equal(semua.length, 40);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun', 'pulihkanCadangan']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -589,6 +589,23 @@ try {
     await panggil('rekapAbsensi', admin, { dari: mundur(130) }, 'resource-exhausted');
     const semester = await waktu('ringkasan siswa semester semua kelas', 'rekapAbsensi', admin, { dari: mundur(130), ringkas: true });
     assert.ok(semester.ringkas.reduce((n, r) => n + r.n, 0) > 150000);
+  });
+  await uji('impor guru: mapel, wali kelas, NIP ganda, dan batal utuh', async () => {
+    const b = (baris, isi) => ({ baris, nip: 'IMPOR-' + baris, nama_guru: 'Guru ' + baris, no_hp: '', wali_kelas_id_kelas: '', id_mapel_1: 'bahasa', id_mapel_2: '', ...isi });
+    const baik = [b(2), b(3, { wali_kelas_id_kelas: 'uji', id_mapel_2: 'matematika' })];
+    for (const t of [guru, siswa, kepsek]) await panggil('imporGuru', t, { rows: baik }, 'permission-denied');
+    for (const rows of [undefined, [], [null]]) await panggil('imporGuru', admin, { rows }, 'invalid-argument');
+    for (const [salah, kode, pola] of [
+      [b(7, { nip: 'IMPOR-2' }), 'already-exists', /^Baris 7: /],
+      [b(7, { id_mapel_1: '' }), 'invalid-argument', /^Baris 7: Pilih mata pelajaran utama/],
+      [b(7, { id_mapel_2: 'bahasa' }), 'invalid-argument', /^Baris 7: Mata pelajaran kedua/],
+      [b(7, { wali_kelas_id_kelas: 'tidak-ada' }), 'invalid-argument', /^Baris 7: /],
+      [b(7, { nama_guru: '' }), 'invalid-argument', /^Baris 7: /],
+    ]) assert.match((await panggil('imporGuru', admin, { rows: [...baik, salah] }, kode)).message, pola);
+    assert.equal((await sql("select 1 from guru where nip like 'IMPOR-%'")).length, 0);
+    assert.deepEqual(await panggil('imporGuru', admin, { rows: baik }), { jumlah: 2 });
+    assert.deepEqual(await sql("select nama_guru, no_hp, wali_kelas_id_kelas w, id_mapel_1 a, id_mapel_2 b, uid from guru where nip = 'IMPOR-2'"),
+      [{ nama_guru: 'Guru 2', no_hp: null, w: null, a: 'bahasa', b: null, uid: null }]);
   });
   await uji('cadangan lengkap, lalu data yang hilang dipulihkan tanpa menimpa', async () => {
     const urutan = ['users', 'kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'pengaturan_gerbang', 'absensi_harian'];

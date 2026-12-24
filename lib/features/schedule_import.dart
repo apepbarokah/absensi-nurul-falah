@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
 
+import 'import_table.dart';
 import 'school_api.dart';
-import 'student_import.dart' show importLimit;
 
 const scheduleColumns = [
   'hari',
@@ -14,15 +14,6 @@ const scheduleColumns = [
   'guru',
   'tanggal',
 ];
-
-/// Pilihan nama per ID untuk tiap kolom, misalnya `{'kelas': {'k1': 'X IPA'}}`.
-typedef ScheduleNames = Map<String, Map<String, String>>;
-
-String _normal(String text) => text
-    .trim()
-    .toLowerCase()
-    .replaceAll(RegExp("['’`]"), '')
-    .replaceAll(RegExp(r'\s+'), ' ');
 
 String _two(Object value) => '$value'.padLeft(2, '0');
 
@@ -59,7 +50,7 @@ String? _date(String text) {
 }
 
 int? _day(String text) {
-  final name = _normal(text).replaceFirst(RegExp(r'\.0$'), '');
+  final name = normalName(text).replaceFirst(RegExp(r'\.0$'), '');
   final index = weekdays.indexWhere((day) => day.toLowerCase() == name);
   final day = index >= 0 ? index : int.tryParse(name);
   return day != null && day >= 1 && day <= 6 ? day : null;
@@ -67,88 +58,45 @@ int? _day(String text) {
 
 /// Membaca baris Excel menjadi data jadwal. Kelas, mapel, dan guru boleh diisi
 /// nama atau ID. Nomor baris ikut dikirim agar pesan server menunjuk berkas.
-List<RowData> scheduleEntries(List<List<String>> lines, ScheduleNames names) {
-  final headers = [
-    for (final cell in lines.firstOrNull ?? const <String>[])
-      cell.trim().toLowerCase(),
-  ];
-  while (headers.isNotEmpty && headers.last.isEmpty) {
-    headers.removeLast();
+List<RowData> scheduleEntries(List<List<String>> lines, ImportNames names) => [
+  for (final row in importRows(
+    lines,
+    columns: scheduleColumns,
+    optional: const {'tanggal'},
+    names: names,
+    noun: 'jadwal',
+  ))
+    _entry(row),
+];
+
+RowData _entry(ImportRow row) {
+  final dated = row['tanggal'];
+  final date = dated.isEmpty ? null : _date(dated);
+  if (dated.isNotEmpty && date == null) {
+    row.fail('tanggal "$dated" tidak valid. Contoh: 25/12/2026.');
   }
-  if (scheduleColumns.take(6).any((key) => !headers.contains(key)) ||
-      headers.toSet().length != headers.length) {
-    throw const FormatException('Gunakan header dari Excel jadwal.');
+  final day = date == null ? _day(row['hari']) : null;
+  if (date == null && day == null) row.fail('isi hari Senin sampai Sabtu.');
+  final start = scheduleTime(row['jam_mulai']);
+  final end = scheduleTime(row['jam_selesai']);
+  if (start == null || end == null) row.fail('isi jam dengan format 07:00.');
+  if (start.compareTo(end) >= 0) {
+    row.fail('jam selesai harus setelah jam mulai.');
   }
-  final byName = {
-    for (final MapEntry(:key, :value) in names.entries)
-      key: <String, List<String>>{
-        for (final name in value.values.map(_normal).toSet())
-          name: [
-            for (final item in value.entries)
-              if (_normal(item.value) == name) item.key,
-          ],
-      },
+  return {
+    'baris': row.number,
+    if (date != null) 'tanggal_jadwal': date else 'hari': '$day',
+    'jam_mulai': start,
+    'jam_selesai': end,
+    'id_kelas': row.pick('kelas', 'kelas'),
+    'id_mapel': row.pick('mapel', 'mata pelajaran'),
+    'id_guru': row.pick('guru', 'guru'),
   };
-  final entries = <RowData>[];
-  for (final (index, line) in lines.indexed.skip(1)) {
-    String cell(String key) {
-      final at = headers.indexOf(key);
-      return at < 0 || at >= line.length ? '' : line[at].trim();
-    }
-
-    if (scheduleColumns.every((key) => cell(key).isEmpty)) continue;
-    final row = index + 1;
-    Never fail(String text) => throw FormatException('Baris $row: $text');
-    String pick(String key, String label) {
-      final text = cell(key);
-      if (text.isEmpty) fail('isi $label.');
-      if (names[key]!.containsKey(text)) return text;
-      final matches = byName[key]![_normal(text)] ?? const [];
-      if (matches.isEmpty) fail('$label "$text" tidak ditemukan.');
-      if (matches.length > 1) {
-        fail('ada beberapa $label bernama "$text". Isi dengan ID.');
-      }
-      return matches.single;
-    }
-
-    final dated = cell('tanggal');
-    final date = dated.isEmpty ? null : _date(dated);
-    if (dated.isNotEmpty && date == null) {
-      fail('tanggal "$dated" tidak valid. Contoh: 25/12/2026.');
-    }
-    final day = date == null ? _day(cell('hari')) : null;
-    if (date == null && day == null) {
-      fail('isi hari Senin sampai Sabtu.');
-    }
-    final start = scheduleTime(cell('jam_mulai'));
-    final end = scheduleTime(cell('jam_selesai'));
-    if (start == null || end == null) {
-      fail('isi jam dengan format 07:00.');
-    }
-    if (start.compareTo(end) >= 0) {
-      fail('jam selesai harus setelah jam mulai.');
-    }
-    entries.add({
-      'baris': row,
-      if (date != null) 'tanggal_jadwal': date else 'hari': '$day',
-      'jam_mulai': start,
-      'jam_selesai': end,
-      'id_kelas': pick('kelas', 'kelas'),
-      'id_mapel': pick('mapel', 'mata pelajaran'),
-      'id_guru': pick('guru', 'guru'),
-    });
-  }
-  if (entries.isEmpty || entries.length > importLimit) {
-    throw const FormatException(
-      'Masukkan 1 hingga $importLimit jadwal per berkas.',
-    );
-  }
-  return entries;
 }
 
 /// Jadwal saat ini dalam bentuk yang dapat diimpor kembali. Tanpa jadwal,
 /// berkas ini menjadi template kosong.
-Uint8List createScheduleExcel(List<RowData> schedules, ScheduleNames names) {
+Uint8List createScheduleExcel(List<RowData> schedules, ImportNames names) {
   final workbook = Excel.createExcel();
   final sheet = workbook['Jadwal'];
   sheet.appendRow(scheduleColumns.map(TextCellValue.new).toList());
@@ -156,7 +104,7 @@ Uint8List createScheduleExcel(List<RowData> schedules, ScheduleNames names) {
     final options = names[key]!;
     final name = options[id];
     if (name == null) return id;
-    final same = options.values.where((e) => _normal(e) == _normal(name));
+    final same = options.values.where((e) => normalName(e) == normalName(name));
     return same.length == 1 ? name : id;
   }
 
@@ -173,17 +121,7 @@ Uint8List createScheduleExcel(List<RowData> schedules, ScheduleNames names) {
       ].map(TextCellValue.new).toList(),
     );
   }
-  final reference = workbook['Referensi'];
-  reference.appendRow(
-    const ['Kolom', 'Nama', 'ID'].map(TextCellValue.new).toList(),
-  );
-  for (final MapEntry(:key, :value) in names.entries) {
-    for (final item in value.entries) {
-      reference.appendRow(
-        [key, item.value, item.key].map(TextCellValue.new).toList(),
-      );
-    }
-  }
+  addReference(workbook, names);
   workbook.delete('Sheet1');
   final bytes = workbook.encode();
   if (bytes == null) throw StateError('Excel gagal dibuat.');

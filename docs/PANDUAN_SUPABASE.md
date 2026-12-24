@@ -61,7 +61,7 @@ flutter build apk --release --target-platform android-arm64 --dart-define-from-f
 flutter build web --release --dart-define-from-file=config/supabase.json
 ```
 
-Urutan mengisi data: mata pelajaran, kelas, guru, siswa (bisa impor Excel), jadwal (bisa impor Excel), lalu akun.
+Urutan mengisi data: mata pelajaran, kelas, guru (bisa impor Excel), siswa (bisa impor Excel), jadwal (bisa impor Excel), lalu akun.
 
 Sebelum dipakai seluruh sekolah, uji dulu satu kelas: buat akun dari aplikasi, buka QR, pindai dari dua HP, unggah satu lampiran, dan tutup sesi.
 

@@ -9,9 +9,11 @@ import '../core/widgets/responsive_data.dart';
 import 'account_batch_screen.dart';
 import 'school_api.dart';
 import 'picked_file.dart';
+import 'import_table.dart';
 import 'promotion_screen.dart';
 import 'schedule_import.dart';
 import 'student_import.dart';
+import 'teacher_import.dart';
 
 const schemas = {
   'siswa': [
@@ -111,6 +113,9 @@ class MasterScreen extends StatefulWidget {
 
 class _MasterScreenState extends State<MasterScreen> {
   Future<void> _template() async {
+    if (kind == 'guru') {
+      return _share(createTeacherTemplate(_importNames), 'template-guru.xlsx');
+    }
     final book = Excel.createExcel();
     book['Sheet1'].appendRow(schemas['siswa']!.map(TextCellValue.new).toList());
     final classes = book['Referensi kelas'];
@@ -126,10 +131,10 @@ class _MasterScreenState extends State<MasterScreen> {
     await _share(Uint8List.fromList(bytes), 'template-siswa.xlsx');
   }
 
-  ScheduleNames get _scheduleNames => {
+  ImportNames get _importNames => {
     'kelas': _catalogs['kelas'] ?? {},
     'mapel': _catalogs['mata_pelajaran'] ?? {},
-    'guru': _catalogs['guru'] ?? {},
+    if (kind == 'jadwal') 'guru': _catalogs['guru'] ?? {},
   };
 
   /// Jadwal sesuai filter kelas. Berkasnya dapat diubah lalu diimpor lagi.
@@ -150,7 +155,7 @@ class _MasterScreenState extends State<MasterScreen> {
         cursor = page['next'] as String?;
       } while (cursor != null);
       if (!mounted) return;
-      await _share(createScheduleExcel(all, _scheduleNames), 'jadwal.xlsx');
+      await _share(createScheduleExcel(all, _importNames), 'jadwal.xlsx');
     } catch (error) {
       if (mounted) {
         showAppSnackbar(
@@ -195,38 +200,36 @@ class _MasterScreenState extends State<MasterScreen> {
       if (file == null || !mounted) return;
       final bytes = await readPickedFile(file, 1024 * 1024);
       if (!mounted) return;
-      final schedule = kind == 'jadwal';
       final tables = Excel.decodeBytes(bytes).tables;
-      final sheet =
-          (schedule ? tables['Jadwal'] : null) ?? tables.values.firstOrNull;
-      final lines = [
-        for (final line in sheet?.rows ?? const <List<Data?>>[])
-          [for (final cell in line) cell?.value?.toString() ?? ''],
-      ];
-      final entries = schedule
-          ? scheduleEntries(lines, _scheduleNames)
-          : studentEntries(
-              lines,
-              schemas['siswa']!,
-              optional,
-              _catalogs['kelas'] ?? {},
-            );
-      final noun = schedule ? 'jadwal' : 'siswa';
+      final lines = sheetLines(
+        tables[{'jadwal': 'Jadwal', 'guru': 'Guru'}[kind]] ??
+            tables.values.firstOrNull,
+      );
+      final (action, entries) = switch (kind) {
+        'jadwal' => ('imporJadwal', scheduleEntries(lines, _importNames)),
+        'guru' => ('imporGuru', teacherEntries(lines, _importNames)),
+        _ => (
+          'imporSiswa',
+          studentEntries(
+            lines,
+            schemas['siswa']!,
+            optional,
+            _catalogs['kelas'] ?? {},
+          ),
+        ),
+      };
       final confirmed = await confirmAction(
         context,
-        title: 'Impor $noun?',
+        title: 'Impor $kind?',
         message:
-            '${entries.length} $noun baru akan ditambahkan. Bila ada satu baris yang salah, tidak ada yang disimpan.',
+            '${entries.length} $kind baru akan ditambahkan. Bila ada satu baris yang salah, tidak ada yang disimpan.',
         action: 'Impor',
       );
       if (!confirmed || !mounted) return;
-      final result = await widget.api.call(
-        schedule ? 'imporJadwal' : 'imporSiswa',
-        {'rows': entries},
-      );
+      final result = await widget.api.call(action, {'rows': entries});
       if (mounted) {
         _first();
-        showAppSnackbar(context, '${result['jumlah']} $noun berhasil diimpor.');
+        showAppSnackbar(context, '${result['jumlah']} $kind berhasil diimpor.');
       }
     } catch (error) {
       if (mounted) {
@@ -643,34 +646,29 @@ class _MasterScreenState extends State<MasterScreen> {
                   icon: const Icon(Icons.group_add_outlined),
                   label: const Text('Buat akun massal'),
                 ),
-              if (kind == 'siswa') ...[
+              if (const {'siswa', 'guru', 'jadwal'}.contains(kind))
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _import,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Impor Excel'),
                 ),
+              if (kind == 'siswa')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _promote,
                   icon: const Icon(Icons.school_outlined),
                   label: const Text('Naik kelas'),
                 ),
+              if (kind == 'siswa' || kind == 'guru')
                 TextButton(
                   onPressed: _template,
                   child: const Text('Unduh template'),
                 ),
-              ],
-              if (kind == 'jadwal') ...[
-                OutlinedButton.icon(
-                  onPressed: _changing ? null : _import,
-                  icon: const Icon(Icons.upload_file),
-                  label: const Text('Impor Excel'),
-                ),
+              if (kind == 'jadwal')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _downloadSchedules,
                   icon: const Icon(Icons.download),
                   label: const Text('Unduh Excel'),
                 ),
-              ],
               if (kind == 'jadwal')
                 OutlinedButton.icon(
                   onPressed: _changing ? null : _clearSchedules,
