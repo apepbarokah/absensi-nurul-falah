@@ -60,3 +60,6 @@ app.*.map.json
 /.supabase-demo/
 /android/build/
 /config/supabase.json
+
+# Cadangan data berisi data pribadi siswa.
+*.jsonl.gz

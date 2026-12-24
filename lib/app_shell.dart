@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'auth_service.dart';
 import 'core/widgets/school_logo.dart';
+import 'features/backup.dart';
 import 'features/attendance_screen.dart';
 import 'features/dashboard_screen.dart';
 import 'features/gate_screen.dart';
@@ -129,6 +130,7 @@ class _AppShellState extends State<AppShell> {
                 onTap: () => _open('data-master/${entry.key}'),
               ),
             ),
+          BackupCard(api: _api),
         ],
       ),
       'data-master' => MasterScreen(
@@ -143,10 +145,7 @@ class _AppShellState extends State<AppShell> {
       ),
       'buat-qr' => TeacherScreen(api: _api, account: account),
       'scan-qr' => StudentScanner(api: _api, onHistory: () => _open('riwayat')),
-      'gerbang' => GateScreen(
-        api: _api,
-        admin: account.role == AppRole.admin,
-      ),
+      'gerbang' => GateScreen(api: _api, admin: account.role == AppRole.admin),
       'rekap' => ReportScreen(api: _api, account: account),
       'riwayat' => ReportScreen(api: _api, account: account, student: true),
       _ => const SizedBox.shrink(),
@@ -170,7 +169,9 @@ class _AppShellState extends State<AppShell> {
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      widget.section == 'beranda' ? 'SIA MA Nurul Falah' : title,
+                      widget.section == 'beranda'
+                          ? 'SIA MA Nurul Falah'
+                          : title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 16,

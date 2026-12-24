@@ -68,5 +68,25 @@ Sebelum dipakai seluruh sekolah, uji dulu satu kelas: buat akun dari aplikasi, b
 ## Batas paket gratis
 
 - Proyek dijeda setelah sekitar satu minggu tanpa pemakaian, misalnya saat libur. Datanya tetap ada. Aktifkan lagi lewat **Restore project** di dasbor.
-- Tidak ada cadangan otomatis. Unduh rekap secara berkala.
+- Tidak ada cadangan otomatis. Unduh cadangan dari aplikasi secara berkala (lihat di bawah).
 - Periksa kuota terbaru di <https://supabase.com/pricing>.
+
+## Cadangan data
+
+Admin membuka **Data Master > Unduh cadangan data**, misalnya setiap Jumat dan sebelum naik kelas atau mengosongkan jadwal. Simpan berkasnya di tempat aman di luar HP, karena isinya data pribadi siswa.
+
+Yang tidak ikut: kata sandi, berkas lampiran izin/sakit, notifikasi, dan token QR.
+
+Pemulihan memerlukan Node.js dan kunci rahasia (**Project Settings > API Keys > Secret keys**). Jangan simpan kunci itu di dalam proyek. Langkah pertama hanya menghitung data yang hilang:
+
+```powershell
+$env:SUPABASE_SECRET_KEY = Read-Host "Kunci rahasia"
+```
+
+```powershell
+node scripts/pulihkan-cadangan.mjs "C:\lokasi\cadangan-sia-2026-12-25.jsonl.gz"
+```
+
+Jika hasilnya sesuai, jalankan perintah yang sama dengan tambahan `--jalankan`. Setelah selesai, tutup jendela PowerShell agar kuncinya ikut hilang.
+
+Pemulihan hanya mengisi baris yang hilang. Data yang masih ada tetapi telanjur diubah tidak dikembalikan. Akun login yang hilang dibuat ulang dari aplikasi, dan jam gerbang diatur ulang bila memakai proyek baru.

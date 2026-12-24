@@ -1475,6 +1475,77 @@ begin
   return '{"ok":true}';
 end $$;
 
+-- ========================================================== Cadangan data
+-- Urutan pemulihan: tabel yang dirujuk lebih dulu. Token QR dan notifikasi tidak dicadangkan.
+create or replace function private.tabel_cadangan(p_nama text, out skema text, out kunci text, out tipe text) returns record
+language plpgsql immutable set search_path = pg_temp as $$
+begin
+  select t.skema, t.kunci, t.tipe into skema, kunci, tipe from (values
+    ('users','public','uid','uuid'), ('kelas','public','id','text'), ('mata_pelajaran','public','id','text'),
+    ('guru','public','id','text'), ('siswa','public','id','text'), ('jadwal','public','id','text'),
+    ('sesi_absensi','public','id','text'), ('absensi','public','id','text'), ('koreksi_absensi','private','id','bigint'),
+    ('pengaturan_gerbang','public','id','boolean'), ('absensi_harian','public','id','text')
+  ) t(nama, skema, kunci, tipe) where t.nama = p_nama;
+  if skema is null then perform private.gagal('invalid-argument', 'Tabel cadangan tidak dikenal.'); end if;
+end $$;
+
+create or replace function public."cadanganData"(data jsonb default '{}') returns jsonb
+language plpgsql stable security definer set search_path = public, private, pg_temp as $$
+declare t record; hasil jsonb; berikut text; n integer; batas constant integer := 5000;
+begin
+  perform private.masuk('admin');
+  t := private.tabel_cadangan(data ->> 'tabel');
+  execute format('select coalesce(jsonb_agg(to_jsonb(b) order by b.%2$I), ''[]''), count(*), (array_agg(b.%2$I::text order by b.%2$I desc))[1]
+    from (select * from %1$I.%3$I where $1 is null or %2$I > $1::%4$s order by %2$I limit %5$s) b',
+    t.skema, t.kunci, data ->> 'tabel', t.tipe, batas) into hasil, n, berikut using data ->> 'setelah';
+  return jsonb_build_object('rows', hasil, 'next', case when n = batas then berikut end);
+end $$;
+
+-- Hanya untuk scripts/pulihkan-cadangan.mjs dengan kunci rahasia. Mengisi baris yang hilang,
+-- tidak pernah menimpa. Akun login dibuat ulang dari aplikasi. Dengan "uji", hanya menghitung.
+create or replace function public."pulihkanCadangan"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare t record; v_tabel text := data ->> 'tabel'; isi jsonb := data -> 'rows'; kolom text; perintah text; hilang integer; masuk integer := 0; n integer; b jsonb;
+begin
+  t := private.tabel_cadangan(v_tabel);
+  if v_tabel in ('users','pengaturan_gerbang') or coalesce(jsonb_typeof(isi), '') <> 'array' or jsonb_array_length(isi) not between 1 and 5000 then
+    perform private.gagal('invalid-argument', 'Isi cadangan tidak valid.');
+  end if;
+  execute format('select count(*) from jsonb_array_elements($1) e where not exists (select 1 from %I.%I x where x.%I = (e ->> %L)::%s)',
+    t.skema, v_tabel, t.kunci, t.kunci, t.tipe) into hilang using isi;
+  if hilang = 0 or data ->> 'uji' = 'true' then return jsonb_build_object('hilang', hilang, 'pulih', 0); end if;
+  -- Rujukan yang boleh kosong dilepas bila akun atau jadwalnya sudah tidak ada.
+  if v_tabel in ('siswa','guru','koreksi_absensi') then
+    select jsonb_agg(case when exists (select 1 from public.users where uid = (e ->> 'uid')::uuid) then e else e || '{"uid":null}' end) into isi from jsonb_array_elements(isi) e;
+  elsif v_tabel = 'sesi_absensi' then
+    select jsonb_agg(case when exists (select 1 from public.jadwal where id = e ->> 'id_jadwal') then e else e || '{"id_jadwal":null}' end) into isi from jsonb_array_elements(isi) e;
+  end if;
+  -- Kolom baru yang belum ada di cadangan lama memakai nilai bawaannya.
+  select string_agg(quote_ident(column_name), ',' order by ordinal_position) into kolom from information_schema.columns
+    where table_schema = t.skema and table_name = v_tabel and isi -> 0 ? column_name::text;
+  perintah := format('insert into %1$I.%2$I (%3$s) overriding system value select %3$s from jsonb_populate_recordset(null::%1$I.%2$I, $1) on conflict do nothing',
+    t.skema, v_tabel, kolom);
+  begin
+    execute perintah using isi;
+    get diagnostics masuk = row_count;
+  exception when foreign_key_violation then
+    -- Sebagian induknya tidak ada: pulihkan satu per satu dan lewati yang tidak bisa.
+    masuk := 0;
+    for b in select value from jsonb_array_elements(isi) loop
+      begin
+        execute perintah using jsonb_build_array(b);
+        get diagnostics n = row_count;
+        masuk := masuk + n;
+      exception when foreign_key_violation then null;
+      end;
+    end loop;
+  end;
+  if v_tabel = 'koreksi_absensi' then
+    perform setval(pg_get_serial_sequence('private.koreksi_absensi', 'id'), (select max(id) from private.koreksi_absensi));
+  end if;
+  return jsonb_build_object('hilang', hilang, 'pulih', masuk);
+end $$;
+
 -- ============================================================ Hak panggil
 -- Supabase memberi hak panggil otomatis pada fungsi baru, jadi dicabut dulu.
 do $$
@@ -1485,9 +1556,9 @@ begin
       'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
-      'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang')) loop
+      'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','cadanganData','pulihkanCadangan')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);
-    if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun') then
+    if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun','pulihkanCadangan') then
       execute format('grant execute on function %s to service_role', f.nama);
     elsif f.skema = 'public' or f.proname in ('kelola_lampiran','baca_lampiran','lampiran_dipakai') then
       execute format('grant execute on function %s to authenticated', f.nama);

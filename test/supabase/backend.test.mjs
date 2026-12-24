@@ -1,5 +1,11 @@
 // Menguji skema SQL dan Edge Function asli di PostgreSQL tertanam.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { kunciPublik, kunciServer, nyalakan } from './server.mjs';
 import { isiData, sandiDemo } from './seed.mjs';
 
@@ -50,9 +56,9 @@ try {
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 37);
+    assert.equal(semua.length, 39);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
-    for (const n of ['daftarkanAkun', 'ubahStatusAkun']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
+    for (const n of ['daftarkanAkun', 'ubahStatusAkun', 'pulihkanCadangan']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
       and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) order by 1`);
     assert.deepEqual(bocor.map((b) => b.proname), ['baca_lampiran', 'kelola_lampiran', 'lampiran_dipakai']);
@@ -583,6 +589,65 @@ try {
     await panggil('rekapAbsensi', admin, { dari: mundur(130) }, 'resource-exhausted');
     const semester = await waktu('ringkasan siswa semester semua kelas', 'rekapAbsensi', admin, { dari: mundur(130), ringkas: true });
     assert.ok(semester.ringkas.reduce((n, r) => n + r.n, 0) > 150000);
+  });
+  await uji('cadangan lengkap, lalu data yang hilang dipulihkan tanpa menimpa', async () => {
+    const urutan = ['users', 'kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'pengaturan_gerbang', 'absensi_harian'];
+    for (const t of [guru, siswa, kepsek]) await panggil('cadanganData', t, { tabel: 'siswa' }, 'permission-denied');
+    for (const tabel of [undefined, 'sesi_rahasia', 'x"; drop table siswa']) await panggil('cadanganData', admin, { tabel }, 'invalid-argument');
+    const awal = Date.now();
+    const potongan = []; const jumlah = {};
+    for (const tabel of [...urutan].reverse()) {
+      let setelah = null; jumlah[tabel] = 0;
+      do {
+        const h = await panggil('cadanganData', admin, { tabel, setelah });
+        if (h.rows.length) potongan.push(gzipSync(JSON.stringify({ tabel, rows: h.rows }) + '\n'));
+        jumlah[tabel] += h.rows.length; setelah = h.next;
+      } while (setelah !== null);
+      const skema = tabel === 'koreksi_absensi' ? 'private' : 'public';
+      assert.equal(jumlah[tabel], Number((await sql(`select count(*) n from ${skema}.${tabel}`))[0].n), tabel);
+    }
+    assert.ok(jumlah.absensi > 150000 && jumlah.koreksi_absensi > 0 && jumlah.absensi_harian > 0);
+    potongan.push(gzipSync(JSON.stringify({ selesai: true, jumlah }) + '\n'));
+    const berkas = Buffer.concat(potongan);
+    console.log(`        cadangan ${Date.now() - awal} ms, ${Math.round(berkas.length / 1024)} KB`);
+
+    const map = mkdtempSync(join(tmpdir(), 'sia-'));
+    const skrip = (isi, ...arg) => new Promise((selesai) => {
+      writeFileSync(join(map, 'c.jsonl.gz'), isi);
+      const p = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/pulihkan-cadangan.mjs', import.meta.url)), join(map, 'c.jsonl.gz'), ...arg],
+        { env: { ...process.env, SUPABASE_URL: s.url, SUPABASE_SECRET_KEY: 'sb_secret_demo' } });
+      let teks = ''; p.stdout.on('data', (d) => { teks += d; }); p.stderr.on('data', (d) => { teks += d; });
+      p.on('close', (kode) => selesai({ kode, teks }));
+    });
+    try {
+      const sidik = async () => (await sql(`select md5(string_agg(x::text, '|' order by x::text)) m from (
+        select to_jsonb(a) x from absensi a union all select to_jsonb(k) from private.koreksi_absensi k union all select to_jsonb(h) from absensi_harian h
+        union all select to_jsonb(e) from sesi_absensi e union all select to_jsonb(j) from jadwal j union all select to_jsonb(w) from siswa w) z`))[0].m;
+      const semula = await sidik();
+      const alamatUji = (await sql("select alamat from siswa where id = 'uji'"))[0].alamat;
+      // Berkas yang terpotong ditolak sebelum menyentuh server.
+      assert.equal((await skrip(Buffer.concat(potongan.slice(0, -1)))).kode, 1);
+      await sql('delete from absensi'); await sql('delete from absensi_harian');
+      await sql('update sesi_absensi set id_jadwal = null'); await sql('delete from sesi_absensi'); await sql('delete from jadwal');
+      await sql("delete from siswa where id like 'besar-%'");
+      await sql("update siswa set alamat = 'Alamat baru' where id = 'uji'");
+      const cek = await skrip(berkas);
+      assert.equal(cek.kode, 0, cek.teks);
+      assert.match(cek.teks, /belum ada yang diubah/i);
+      assert.equal(Number((await sql('select count(*) n from absensi'))[0].n), 0);
+      const pulih = await skrip(berkas, '--jalankan');
+      assert.equal(pulih.kode, 0, pulih.teks);
+      assert.equal((await sql("select alamat from siswa where id = 'uji'"))[0].alamat, 'Alamat baru');
+      await sql(`update siswa set alamat = $1 where id = 'uji'`, [alamatUji]);
+      assert.equal(await sidik(), semula);
+      // Id riwayat koreksi berikutnya tidak bentrok dengan yang dipulihkan.
+      await sql("insert into private.koreksi_absensi(id_absensi, nama, dari, ke, alasan) select id, 'x', 'alpa', 'izin', 'x' from absensi limit 1");
+      // Siswa yang tidak bisa dipulihkan tidak menggagalkan sisanya.
+      const yatim = await fetch(s.url + '/rest/v1/rpc/pulihkanCadangan', { method: 'POST', headers: { apikey: 'sb_secret_demo', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: { tabel: 'siswa', rows: ['uji', 'tidak-ada'].map((k, i) => ({ id: 'yatim' + i, uid: crypto.randomUUID(), nisn: '900000000' + i, nama_siswa: 'Y', jenis_kelamin: 'L', id_kelas: k })) } }) });
+      assert.deepEqual(await yatim.json(), { hilang: 2, pulih: 1 });
+      assert.deepEqual(await sql("select uid, status_siswa from siswa where id = 'yatim0'"), [{ uid: null, status_siswa: 'aktif' }]);
+    } finally { rmSync(map, { recursive: true, force: true }); }
   });
   console.log('Semua tes backend lulus.');
 } finally {
