@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
-const urutan = ['kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'absensi_harian'];
+const urutan = ['kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'absensi_harian', 'hari_libur'];
 const [berkas, ...opsi] = process.argv.slice(2);
 const jalankan = opsi.includes('--jalankan');
 const berhenti = (pesan) => { console.error(pesan); process.exit(1); };

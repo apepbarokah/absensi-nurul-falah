@@ -10,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../core/widgets/app_widgets.dart';
 import '../core/widgets/responsive_data.dart';
+import 'holiday_screen.dart';
 import 'report_export.dart';
 import 'school_api.dart';
 
@@ -21,7 +22,10 @@ String? gateSummary(Object? data) {
   if (data is! Map) return null;
   int n(String key) => (data[key] as num?)?.toInt() ?? 0;
   if (data['hari_sekolah'] != true && n('belum') == n('siswa')) {
-    return 'Hari ini bukan hari sekolah';
+    final holiday = data['libur'];
+    return holiday == null
+        ? 'Hari ini bukan hari sekolah'
+        : 'Hari ini libur: $holiday';
   }
   return [
     '${n('datang')} dari ${n('siswa')} siswa datang',
@@ -232,6 +236,14 @@ class _GateScreenState extends State<GateScreen> {
     }
   }
 
+  Future<void> _holidays() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (context) => HolidayScreen(api: widget.api)),
+    );
+    if (mounted) _refresh();
+  }
+
   Future<void> _edit(RowData row) async {
     final message = await showDialog<String>(
       context: context,
@@ -285,6 +297,7 @@ class _GateScreenState extends State<GateScreen> {
     onRetry: _refresh,
     builder: (data) {
       final settings = Map<String, dynamic>.from(data['pengaturan'] as Map);
+      final holiday = data['libur'];
       final now = toWib().toIso8601String().substring(11, 16);
       final arrivalClosed =
           !_today || now.compareTo(valueOf(settings, 'datang_tutup')) >= 0;
@@ -332,10 +345,23 @@ class _GateScreenState extends State<GateScreen> {
                   icon: const Icon(Icons.schedule, size: 16),
                   label: const Text('Atur jam'),
                 ),
+              if (widget.admin)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _holidays,
+                  icon: const Icon(Icons.event_busy_outlined, size: 16),
+                  label: const Text('Hari libur'),
+                ),
             ],
           ),
           const SizedBox(height: 16),
-          if (widget.admin && _today) ...[
+          if (holiday != null) ...[
+            HolidayNotice(
+              '$holiday',
+              label: _today ? 'Hari ini libur' : 'Tanggal ini libur',
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (widget.admin && _today && holiday == null) ...[
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(18),
@@ -442,7 +468,7 @@ class _GateScreenState extends State<GateScreen> {
               ),
             ],
           ),
-          if (widget.admin && missing > 0 && arrivalClosed)
+          if (widget.admin && missing > 0 && arrivalClosed && holiday == null)
             Align(
               alignment: Alignment.centerLeft,
               child: Padding(

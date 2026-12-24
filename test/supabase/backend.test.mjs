@@ -46,17 +46,17 @@ try {
       values ($1, $2, 'uji', 'matematika', extract(dow from $3::date), $3, '00:00', '23:59')`, [id, kelas, hariIni]);
     return id;
   };
-  const tabel = ['users', 'kelas', 'mata_pelajaran', 'siswa', 'guru', 'jadwal', 'sesi_absensi', 'absensi', 'notifikasi', 'pengaturan_gerbang', 'absensi_harian'];
+  const tabel = ['users', 'kelas', 'mata_pelajaran', 'siswa', 'guru', 'jadwal', 'sesi_absensi', 'absensi', 'notifikasi', 'pengaturan_gerbang', 'absensi_harian', 'hari_libur'];
 
   await uji('semua tabel tertutup untuk publik dan pengguna aplikasi', async () => {
     for (const t of tabel) for (const token of [kunciPublik, siswa, guru, admin]) {
       assert.equal((await minta('/rest/v1/' + t, token)).status, 403, t);
-      assert.equal((await minta('/rest/v1/' + t, token, [t === 'users' ? { uid: crypto.randomUUID() } : { id: crypto.randomUUID() }])).status, 403, t);
+      assert.equal((await minta('/rest/v1/' + t, token, [t === 'users' ? { uid: crypto.randomUUID() } : t === 'hari_libur' ? { tanggal: hariIni, nama: 'x' } : { id: crypto.randomUUID() }])).status, 403, t);
     }
   });
   await uji('setiap fungsi menolak publik, dan fungsi server menolak admin', async () => {
     const semua = await sql("select proname from pg_proc where pronamespace = 'public'::regnamespace");
-    assert.equal(semua.length, 40);
+    assert.equal(semua.length, 43);
     for (const { proname } of semua) assert.equal((await minta('/rest/v1/rpc/' + proname, kunciPublik, {})).status, 403, proname);
     for (const n of ['daftarkanAkun', 'ubahStatusAkun', 'pulihkanCadangan']) assert.equal((await minta('/rest/v1/rpc/' + n, admin, { data: {} })).status, 403);
     const bocor = await sql(`select p.proname from pg_proc p where p.pronamespace = 'private'::regnamespace
@@ -441,13 +441,48 @@ try {
     await panggil('tutupSesi', guru, { id_sesi: buka.id_sesi });
     // Ringkasan beranda sama dengan daftar gerbang hari ini.
     const daftar = (await panggil('rekapGerbang', kepsek)).rows; const banyak = (f) => daftar.filter(f).length;
-    const { hari_sekolah, ...ringkas } = (await panggil('berandaData', kepsek)).gerbang;
-    assert.equal(hari_sekolah, true);
+    const { hari_sekolah, libur, ...ringkas } = (await panggil('berandaData', kepsek)).gerbang;
+    assert.equal(hari_sekolah, true); assert.equal(libur, null);
     assert.deepEqual(ringkas, { siswa: daftar.length, datang: banyak((r) => r.jam_datang), terlambat: banyak((r) => r.status_absensi === 'terlambat'),
       izin: banyak((r) => ['izin', 'sakit'].includes(r.status_absensi)), alpa: banyak((r) => r.status_absensi === 'alpa'),
       belum: banyak((r) => !r.status_absensi), pulang: banyak((r) => r.jam_pulang) });
     await panggil('hapusMaster', admin, { jenis: 'siswa', id: 'rana' }, 'failed-precondition');
     await atur("datang_mulai = '06:00', datang_tutup = '09:00', pulang_tutup = '15:00', hari_aktif = '{1,2,3,4,5,6}'");
+  });
+  await uji('hari libur: gerbang, sesi, dan alpa ditolak, lalu normal lagi', async () => {
+    for (const t of [guru, siswa, kepsek]) for (const n of ['hariLibur', 'simpanLibur', 'hapusLibur']) await panggil(n, t, { dari: hariIni, sampai: hariIni, nama: 'x' }, 'permission-denied');
+    const natal = { dari: hariIni, sampai: hariIni, nama: 'Hari Raya' };
+    for (const salah of [{ nama: '' }, { nama: 'x'.repeat(81) }, { dari: '2027-02-30' }, { sampai: '2020-01-01' }, { sampai: '2099-01-01' }]) await panggil('simpanLibur', admin, { ...natal, ...salah }, 'invalid-argument');
+    const lama = await sql('select * from pengaturan_gerbang');
+    await sql("update pengaturan_gerbang set datang_mulai = '00:00', datang_batas = '23:59', datang_tutup = '24:00', hari_aktif = '{0,1,2,3,4,5,6}'");
+    await panggil('tokenGerbang', admin, { jenis: 'datang' });
+    const catatan = await sql('select * from absensi_harian where tanggal = $1 order by id', [hariIni]);
+    const alpa = catatan.filter((r) => r.status_absensi === 'alpa').length;
+    assert.deepEqual(await panggil('simpanLibur', admin, natal), { alpa, dihapus: 0 });
+    assert.match((await panggil('tokenGerbang', admin, { jenis: 'datang' }, 'failed-precondition')).message, /Hari Raya/);
+    await panggil('pindaiGerbang', siswa, { gerbang: 'datang', token: 'x' }, 'failed-precondition');
+    await panggil('tandaiAlpaGerbang', admin, { tanggal: hariIni }, 'failed-precondition');
+    const libur = await slot('tes-libur');
+    await panggil('buatSesi', guru, { id_jadwal: libur, mode: 'manual' }, 'failed-precondition');
+    for (const t of [guru, siswa]) assert.equal((await panggil('jadwalSaya', t)).libur, 'Hari Raya');
+    assert.equal((await panggil('rekapGerbang', kepsek)).libur, 'Hari Raya');
+    const g = (await panggil('berandaData', kepsek)).gerbang;
+    assert.deepEqual([g.hari_sekolah, g.libur], [false, 'Hari Raya']);
+    // Alpa yang telanjur ada hanya dihapus bila diminta. Catatan lain tetap.
+    await sql("insert into absensi_harian(id, tanggal, id_siswa, id_kelas, status_absensi, dicatat_oleh) select '2026-11-03_' || id, '2026-11-03', id, id_kelas, case when id = 'nara' then 'izin' else 'alpa' end, 'admin' from siswa where id in ('nara','rana')");
+    const cuti = { dari: '2026-11-02', sampai: '2026-11-05', nama: 'Libur ujian' };
+    assert.deepEqual(await panggil('simpanLibur', admin, cuti), { alpa: 1, dihapus: 0 });
+    assert.deepEqual(await panggil('simpanLibur', admin, { ...cuti, hapus_alpa: true }), { alpa: 0, dihapus: 1 });
+    assert.equal((await sql("delete from absensi_harian where tanggal = '2026-11-03' returning id")).length, 1);
+    // Rentang ditampilkan utuh, dan terpisah bila satu hari di tengahnya dihapus.
+    assert.deepEqual((await panggil('hariLibur', admin)).rows, [natal, cuti].sort((x, y) => y.dari.localeCompare(x.dari)));
+    assert.equal((await panggil('hapusLibur', admin, { dari: '2026-11-03', sampai: '2026-11-03' })).jumlah, 1);
+    assert.equal((await panggil('hariLibur', admin)).rows.filter((r) => r.nama === 'Libur ujian').length, 2);
+    await panggil('hapusLibur', admin, { dari: hariIni, sampai: hariIni });
+    await panggil('tokenGerbang', admin, { jenis: 'datang' });
+    await panggil('tutupSesi', guru, { id_sesi: (await panggil('buatSesi', guru, { id_jadwal: libur, mode: 'manual' })).id_sesi });
+    assert.deepEqual(await sql('select * from absensi_harian where tanggal = $1 order by id', [hariIni]), catatan);
+    await sql('update pengaturan_gerbang set datang_mulai = $1, datang_batas = $2, datang_tutup = $3, hari_aktif = $4', [lama[0].datang_mulai, lama[0].datang_batas, lama[0].datang_tutup, lama[0].hari_aktif]);
   });
   await uji('siswa lulus atau keluar: hilang dari absensi baru, tetap ada di riwayat', async () => {
     await sql(`insert into siswa(id, nisn, nama_siswa, jenis_kelamin, id_kelas) values ('pergi', '8100000001', 'Siswa Pergi', 'L', 'uji')`);
@@ -649,7 +684,7 @@ try {
       [{ nama_guru: 'Guru 2', no_hp: null, w: null, a: 'bahasa', b: null, uid: null }]);
   });
   await uji('cadangan lengkap, lalu data yang hilang dipulihkan tanpa menimpa', async () => {
-    const urutan = ['users', 'kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'pengaturan_gerbang', 'absensi_harian'];
+    const urutan = ['users', 'kelas', 'mata_pelajaran', 'guru', 'siswa', 'jadwal', 'sesi_absensi', 'absensi', 'koreksi_absensi', 'pengaturan_gerbang', 'absensi_harian', 'hari_libur'];
     for (const t of [guru, siswa, kepsek]) await panggil('cadanganData', t, { tabel: 'siswa' }, 'permission-denied');
     for (const tabel of [undefined, 'sesi_rahasia', 'x"; drop table siswa']) await panggil('cadanganData', admin, { tabel }, 'invalid-argument');
     const awal = Date.now();
@@ -680,12 +715,12 @@ try {
     try {
       const sidik = async () => (await sql(`select md5(string_agg(x::text, '|' order by x::text)) m from (
         select to_jsonb(a) x from absensi a union all select to_jsonb(k) from private.koreksi_absensi k union all select to_jsonb(h) from absensi_harian h
-        union all select to_jsonb(e) from sesi_absensi e union all select to_jsonb(j) from jadwal j union all select to_jsonb(w) from siswa w) z`))[0].m;
+        union all select to_jsonb(l) from hari_libur l union all select to_jsonb(e) from sesi_absensi e union all select to_jsonb(j) from jadwal j union all select to_jsonb(w) from siswa w) z`))[0].m;
       const semula = await sidik();
       const alamatUji = (await sql("select alamat from siswa where id = 'uji'"))[0].alamat;
       // Berkas yang terpotong ditolak sebelum menyentuh server.
       assert.equal((await skrip(Buffer.concat(potongan.slice(0, -1)))).kode, 1);
-      await sql('delete from absensi'); await sql('delete from absensi_harian');
+      await sql('delete from absensi'); await sql('delete from absensi_harian'); await sql('delete from hari_libur');
       await sql('update sesi_absensi set id_jadwal = null'); await sql('delete from sesi_absensi'); await sql('delete from jadwal');
       await sql("delete from siswa where id like 'besar-%'");
       await sql("update siswa set alamat = 'Alamat baru' where id = 'uji'");

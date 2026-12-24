@@ -43,6 +43,7 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 - Jam awal: datang 06.00–09.00 dengan batas tepat waktu 07.00, pulang 14.00–15.00, Senin–Sabtu. Admin dapat mengubahnya lewat **Gerbang > Atur jam**.
 - QR berganti tiap 5 detik dengan toleransi 2 detik. Pindaian gerbang langsung tercatat tanpa konfirmasi.
 - Alpa harian tidak dibuat otomatis supaya hari libur tidak ikut tercatat. Admin menandainya setelah absen datang ditutup.
+- Hari libur diatur lewat **Gerbang > Hari libur**. Pada tanggal itu QR gerbang ditutup, sesi pelajaran baru ditolak, dan Alpa harian tidak dapat ditandai. Admin tetap dapat mencatat siswa satu per satu. Alpa gerbang yang telanjur ada hanya dihapus bila admin menyetujuinya. Sesi pelajaran yang sudah ada tidak diubah.
 - Izin dan sakit harian mengisi sesi pelajaran hari itu yang masih terbuka atau dibuka kemudian. Pada sesi yang sudah ditutup, hanya Alpa otomatis yang ikut berubah dan perubahannya masuk riwayat koreksi. Alpa yang dicatat guru tetap. Alpa harian tidak memengaruhi absensi pelajaran.
 - Mengubah atau menghapus izin harian ikut mengubah absensi pelajaran yang berasal dari izin itu. Sesi yang masih berjalan dikosongkan, dan sesi yang sudah ditutup kembali menjadi Alpa otomatis. Pelajaran yang sudah diisi atau dikoreksi langsung tidak ikut berubah.
 - Ekspor gerbang sampai 31 hari memuat rincian per hari. Rentang lebih panjang, paling lama satu tahun, hanya memuat jumlah per siswa. Siswa yang pindah kelas mendapat satu baris untuk tiap kelas.

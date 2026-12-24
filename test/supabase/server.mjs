@@ -146,7 +146,7 @@ export async function nyalakan({ port = 54321, folder } = {}) {
         if (!baris.length) return kirim(201, []);
         const kolom = Object.keys(baris[0]).map((k) => `"${k}"`);
         await sebagai(klaim, (tx) => tx.query(`insert into public."${tabel}"(${kolom}) select ${kolom} from
-          jsonb_populate_recordset(null::public."${tabel}", $1::jsonb) on conflict (${tabel === 'users' ? 'uid' : 'id'})
+          jsonb_populate_recordset(null::public."${tabel}", $1::jsonb) on conflict (${{ users: 'uid', hari_libur: 'tanggal' }[tabel] ?? 'id'})
           do update set ${kolom.map((k) => `${k} = excluded.${k}`)}`, [JSON.stringify(baris)]));
         return kirim(201, []);
       }

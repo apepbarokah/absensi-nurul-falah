@@ -2,6 +2,7 @@ import 'package:absensi_nurul_falah/core/app_theme.dart';
 import 'package:absensi_nurul_falah/core/widgets/responsive_data.dart';
 import 'package:absensi_nurul_falah/features/attendance_screen.dart';
 import 'package:absensi_nurul_falah/features/gate_screen.dart';
+import 'package:absensi_nurul_falah/features/holiday_screen.dart';
 import 'package:absensi_nurul_falah/features/report_export.dart';
 import 'package:absensi_nurul_falah/features/school_api.dart';
 import 'package:excel/excel.dart' hide Border;
@@ -19,7 +20,8 @@ const _settings = {
 final _arrived = DateTime.utc(2026, 12, 21, 0, 10).millisecondsSinceEpoch;
 
 class _FakeApi implements SchoolApi {
-  _FakeApi({this.leave = false});
+  _FakeApi({this.leave = false, this.holiday});
+  final String? holiday;
   final bool leave;
   final calls = <(String, RowData)>[];
 
@@ -34,8 +36,22 @@ class _FakeApi implements SchoolApi {
         'menit_terlambat': 10,
         'waktu': _arrived,
       },
+      'hariLibur' => {
+        'rows': [
+          {
+            'dari': '2026-12-21',
+            'sampai': '2027-01-02',
+            'nama': 'Libur semester',
+          },
+        ],
+      },
+      'simpanLibur' => {
+        'alpa': data['hapus_alpa'] == true ? 0 : 28,
+        'dihapus': data['hapus_alpa'] == true ? 28 : 0,
+      },
       'rekapGerbang' => {
         'pengaturan': _settings,
+        'libur': holiday,
         'rows': [
           {
             'tanggal': '2026-12-21',
@@ -75,7 +91,7 @@ class _FakeApi implements SchoolApi {
 }
 
 Future<void> _show(WidgetTester tester, Widget child, double width) async {
-  await tester.binding.setSurfaceSize(Size(width, 2400));
+  await tester.binding.setSurfaceSize(Size(width, 2600));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     MaterialApp(
@@ -200,7 +216,49 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Hari libur menutup QR dan tombol Alpa', (tester) async {
+    final api = _FakeApi(holiday: 'Hari Raya Natal');
+    await _show(tester, GateScreen(api: api, admin: true), 360);
+    expect(find.text('Hari ini libur: Hari Raya Natal'), findsOneWidget);
+    expect(find.text('QR Datang'), findsNothing);
+    expect(find.textContaining('tersisa Alpa'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Tambah libur menawarkan penghapusan Alpa yang telanjur ada', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    await _show(tester, HolidayScreen(api: api), 360);
+    expect(find.text('21/12/2026 – 02/01/2027'), findsOneWidget);
+    await tester.tap(find.text('Tambah libur'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Isi nama libur.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Natal ');
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus 28 Alpa'));
+    await tester.pumpAndSettle();
+    final saves = api.calls.where((call) => call.$1 == 'simpanLibur').toList();
+    expect(saves.map((call) => call.$2['hapus_alpa']), [null, true]);
+    expect(saves.first.$2['nama'], 'Natal');
+    expect(find.textContaining('28 Alpa gerbang dihapus'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('Ringkasan gerbang untuk beranda', () {
+    expect(
+      gateSummary({
+        'hari_sekolah': false,
+        'libur': 'Natal',
+        'siswa': 30,
+        'belum': 30,
+      }),
+      'Hari ini libur: Natal',
+    );
     expect(gateSummary(null), isNull);
     expect(
       gateSummary({

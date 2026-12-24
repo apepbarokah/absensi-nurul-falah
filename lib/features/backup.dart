@@ -11,6 +11,7 @@ import 'school_api.dart';
 /// Tabel anak lebih dulu, agar catatan yang masuk saat pencadangan berjalan
 /// tidak pernah kehilangan induknya.
 const backupTables = {
+  'hari_libur': 'hari libur',
   'absensi_harian': 'absensi gerbang',
   'koreksi_absensi': 'riwayat koreksi',
   'absensi': 'absensi',

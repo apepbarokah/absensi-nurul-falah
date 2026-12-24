@@ -8,6 +8,7 @@ import '../auth_service.dart';
 import '../core/widgets/app_widgets.dart';
 import 'attendance_screen.dart';
 import 'gate_screen.dart';
+import 'holiday_screen.dart';
 import 'report_screen.dart';
 import 'school_api.dart';
 
@@ -215,6 +216,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          if (data['libur'] case final String holiday) ...[
+            HolidayNotice(holiday),
+            const SizedBox(height: 10),
+          ],
           if (_student) ...[
             GateStudentCard(
               data: data['gate'] as RowData,

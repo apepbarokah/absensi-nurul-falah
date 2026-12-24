@@ -716,7 +716,7 @@ create or replace function public."jadwalSaya"(data jsonb default '{}') returns 
 language plpgsql stable security definer set search_path = public, private, pg_temp as $$
 declare akun public.users := private.masuk('guru','siswa');
 begin
-  return jsonb_build_object('hari', extract(dow from private.hari_ini())::integer, 'tanggal', private.hari_ini(),
+  return jsonb_build_object('hari', extract(dow from private.hari_ini())::integer, 'tanggal', private.hari_ini(), 'libur', private.libur(private.hari_ini()),
     'rows', case akun.role when 'guru' then private.jadwal_json((private.guru_saya(akun.uid)).id, null)
       else (select case when w.status_siswa = 'aktif' then private.jadwal_json(null, w.id_kelas) else '[]' end
         from private.siswa_saya(akun.uid) w) end);
@@ -738,6 +738,7 @@ begin
   if data ->> 'tanggal' is not null and data ->> 'tanggal' <> hari::text then
     perform private.gagal('failed-precondition', 'Absensi hanya bisa dibuka pada tanggal pelajaran.');
   end if;
+  if private.libur(hari) is not null then perform private.gagal('failed-precondition', 'Hari ini libur: ' || private.libur(hari) || '.'); end if;
   select * into j from public.jadwal where id = private.kunci(data, 'id_jadwal') for share;
   if j.id is null or j.id_guru <> g.id then perform private.gagal('permission-denied', 'Jadwal ini bukan milik Anda.'); end if;
   buka := (hari::text || ' ' || j.jam_mulai)::timestamp at time zone 'Asia/Jakarta';
@@ -1159,7 +1160,8 @@ begin
   select jsonb_build_object('siswa', count(*), 'datang', count(d.jam_datang), 'terlambat', count(*) filter (where d.status_absensi = 'terlambat'),
       'izin', count(*) filter (where d.status_absensi in ('izin','sakit')), 'alpa', count(*) filter (where d.status_absensi = 'alpa'),
       'belum', count(*) filter (where d.id is null), 'pulang', count(d.jam_pulang),
-      'hari_sekolah', (select extract(dow from hari)::smallint = any(p.hari_aktif) from public.pengaturan_gerbang p)) into v_gerbang
+      'libur', private.libur(hari),
+      'hari_sekolah', private.libur(hari) is null and (select extract(dow from hari)::smallint = any(p.hari_aktif) from public.pengaturan_gerbang p)) into v_gerbang
     from public.siswa w left join public.absensi_harian d on d.id_siswa = w.id and d.tanggal = hari where w.status_siswa = 'aktif';
   select count(*) as semua, count(*) filter (where a.status_absensi in ('hadir','terlambat')) as hadir,
     count(*) filter (where a.status_absensi = 'alpa') as alpa into h
@@ -1230,6 +1232,11 @@ create table if not exists public.absensi_harian (
 );
 create index if not exists absensi_harian_siswa_idx on public.absensi_harian(id_siswa);
 create index if not exists absensi_harian_kelas_idx on public.absensi_harian(id_kelas);
+-- Hari libur: gerbang tutup, sesi tidak dapat dibuka, dan Alpa gerbang tidak dapat ditandai.
+create table if not exists public.hari_libur (
+  tanggal date primary key,
+  nama text not null check (length(nama) between 1 and 80)
+);
 create table if not exists private.gerbang_rahasia (
   jenis text primary key check (jenis in ('datang','pulang')),
   token text not null,
@@ -1240,12 +1247,15 @@ create table if not exists private.gerbang_rahasia (
 do $$
 declare t text;
 begin
-  foreach t in array array['public.pengaturan_gerbang','public.absensi_harian','private.gerbang_rahasia'] loop
+  foreach t in array array['public.pengaturan_gerbang','public.absensi_harian','public.hari_libur','private.gerbang_rahasia'] loop
     execute format('alter table %s enable row level security', t);
     execute format('revoke all on table %s from public, anon, authenticated', t);
     execute format('grant all on table %s to service_role', t);
   end loop;
 end $$;
+
+create or replace function private.libur(hari date) returns text
+language sql stable security definer set search_path = public, private, pg_temp as $$ select nama from public.hari_libur where tanggal = hari $$;
 
 create or replace function private.pada(d date, jam text) returns timestamptz
 language sql stable as $$ select (d::text || ' ' || jam)::timestamp at time zone 'Asia/Jakarta' $$;
@@ -1306,6 +1316,7 @@ begin
   if not (extract(dow from hari)::smallint = any(p.hari_aktif)) then
     perform private.gagal('failed-precondition', 'Hari ini bukan hari sekolah.');
   end if;
+  if private.libur(hari) is not null then perform private.gagal('failed-precondition', 'Hari ini libur: ' || private.libur(hari) || '.'); end if;
   mulai := case p_jenis when 'datang' then p.datang_mulai else p.pulang_mulai end;
   tutup := case p_jenis when 'datang' then p.datang_tutup else p.pulang_tutup end;
   if now() < private.pada(hari, mulai) or now() >= private.pada(hari, tutup) then
@@ -1412,7 +1423,7 @@ begin
         group by w.id, k.id) r), '[]'));
   end if;
   return jsonb_build_object('pengaturan', (select to_jsonb(p) - 'id' from public.pengaturan_gerbang p),
-    'hari_ini', private.hari_ini(), 'rows', coalesce((
+    'hari_ini', private.hari_ini(), 'libur', case when dari = sampai then private.libur(dari) end, 'rows', coalesce((
       select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('tanggal', coalesce(h.tanggal, dari), 'id_siswa', w.id, 'siswa', w.nama_siswa,
         'nisn', w.nisn, 'id_kelas', k.id, 'kelas', k.nama_kelas, 'status_absensi', h.status_absensi, 'jam_datang', private.ms(h.jam_datang),
         'jam_pulang', private.ms(h.jam_pulang), 'menit_terlambat', h.menit_terlambat, 'keterangan', h.keterangan))
@@ -1504,6 +1515,7 @@ begin
   if not (extract(dow from hari)::smallint = any(p.hari_aktif)) then
     perform private.gagal('failed-precondition', 'Tanggal ini bukan hari sekolah.');
   end if;
+  if private.libur(hari) is not null then perform private.gagal('failed-precondition', 'Tanggal ini libur: ' || private.libur(hari) || '.'); end if;
   if now() < private.pada(hari, p.datang_tutup) then
     perform private.gagal('failed-precondition', 'Absen datang belum ditutup.');
   end if;
@@ -1534,6 +1546,46 @@ begin
   return '{"ok":true}';
 end $$;
 
+-- Tanggal berurutan dengan nama yang sama ditampilkan sebagai satu rentang.
+create or replace function public."hariLibur"(data jsonb default '{}') returns jsonb
+language plpgsql stable security definer set search_path = public, private, pg_temp as $$
+begin
+  perform private.masuk('admin');
+  return jsonb_build_object('rows', coalesce((select jsonb_agg(jsonb_build_object('dari', dari, 'sampai', sampai, 'nama', nama) order by dari desc)
+    from (select min(tanggal) as dari, max(tanggal) as sampai, nama
+      from (select tanggal, nama, tanggal - row_number() over (partition by nama order by tanggal)::integer as deret from public.hari_libur) x
+      group by nama, deret) y), '[]'));
+end $$;
+
+-- Mengembalikan jumlah Alpa gerbang yang telanjur ada. Alpa itu hanya dihapus bila diminta.
+create or replace function public."simpanLibur"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare akun public.users := private.masuk('admin'); v_nama text := private.teks(data, 'nama', 'Nama libur');
+  dari date := private.tanggal(data ->> 'dari', 'Tanggal awal'); sampai date := private.tanggal(coalesce(data ->> 'sampai', data ->> 'dari'), 'Tanggal akhir');
+  jumlah integer; dihapus integer := 0;
+begin
+  if length(v_nama) > 80 then perform private.gagal('invalid-argument', 'Nama libur paling panjang 80 huruf.'); end if;
+  if sampai < dari or sampai - dari > 61 then perform private.gagal('invalid-argument', 'Pilih rentang libur paling lama 62 hari.'); end if;
+  insert into public.hari_libur(tanggal, nama) select dari + i, v_nama from generate_series(0, sampai - dari) i
+  on conflict (tanggal) do update set nama = excluded.nama;
+  if data ->> 'hapus_alpa' = 'true' then
+    delete from public.absensi_harian where tanggal between dari and sampai and status_absensi = 'alpa';
+    get diagnostics dihapus = row_count;
+  end if;
+  select count(*) into jumlah from public.absensi_harian where tanggal between dari and sampai and status_absensi = 'alpa';
+  return jsonb_build_object('alpa', jumlah, 'dihapus', dihapus);
+end $$;
+
+create or replace function public."hapusLibur"(data jsonb default '{}') returns jsonb
+language plpgsql security definer set search_path = public, private, pg_temp as $$
+declare akun public.users := private.masuk('admin');
+  dari date := private.tanggal(data ->> 'dari', 'Tanggal awal'); sampai date := private.tanggal(data ->> 'sampai', 'Tanggal akhir'); jumlah integer;
+begin
+  delete from public.hari_libur where tanggal between dari and sampai;
+  get diagnostics jumlah = row_count;
+  return jsonb_build_object('jumlah', jumlah);
+end $$;
+
 -- ========================================================== Cadangan data
 -- Urutan pemulihan: tabel yang dirujuk lebih dulu. Token QR dan notifikasi tidak dicadangkan.
 create or replace function private.tabel_cadangan(p_nama text, out skema text, out kunci text, out tipe text) returns record
@@ -1543,7 +1595,8 @@ begin
     ('users','public','uid','uuid'), ('kelas','public','id','text'), ('mata_pelajaran','public','id','text'),
     ('guru','public','id','text'), ('siswa','public','id','text'), ('jadwal','public','id','text'),
     ('sesi_absensi','public','id','text'), ('absensi','public','id','text'), ('koreksi_absensi','private','id','bigint'),
-    ('pengaturan_gerbang','public','id','boolean'), ('absensi_harian','public','id','text')
+    ('pengaturan_gerbang','public','id','boolean'), ('absensi_harian','public','id','text'),
+    ('hari_libur','public','tanggal','date')
   ) t(nama, skema, kunci, tipe) where t.nama = p_nama;
   if skema is null then perform private.gagal('invalid-argument', 'Tabel cadangan tidak dikenal.'); end if;
 end $$;
@@ -1615,7 +1668,7 @@ begin
       'simpanMaster','hapusMaster','kosongkanJadwal','imporJadwal','imporGuru','statusSiswa','naikKelas','imporSiswa','jadwalSaya','buatSesi','sesiSaya','tokenSesi','tambahWaktuSesi','tutupSesi','daftarHadir',
       'validasiQr','konfirmasiAbsensi','simpanAbsensiManual','koreksiAbsensi','inputIzinSakit','bukaLampiran','rekapAbsensi','ringkasanAbsensi',
       'filterRekap','berandaData','daftarkanAkun','ubahStatusAkun','tokenGerbang','pindaiGerbang','gerbangSaya','rekapGerbang',
-      'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','cadanganData','pulihkanCadangan')) loop
+      'simpanGerbang','tandaiAlpaGerbang','simpanPengaturanGerbang','hariLibur','simpanLibur','hapusLibur','cadanganData','pulihkanCadangan')) loop
     execute format('revoke all on function %s from public, anon, authenticated', f.nama);
     if f.skema = 'public' and f.proname in ('daftarkanAkun','ubahStatusAkun','pulihkanCadangan') then
       execute format('grant execute on function %s to service_role', f.nama);
