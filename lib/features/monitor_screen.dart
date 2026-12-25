@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_theme.dart';
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/tiles.dart';
 import 'holiday_screen.dart';
 import 'late_attendance_screen.dart';
 import 'school_api.dart';
@@ -34,11 +36,15 @@ class MonitorScreen extends StatefulWidget {
 
 class _MonitorScreenState extends State<MonitorScreen> {
   static const _statuses = {
-    'kosong': ('Tanpa absensi', Icons.error_outlined),
-    'belum_dibuka': ('Belum dibuka', Icons.hourglass_empty_outlined),
-    'berjalan': ('Berlangsung', Icons.play_circle_outlined),
-    'selesai': ('Selesai', Icons.check_circle_outlined),
-    'nanti': ('Belum mulai', Icons.schedule_outlined),
+    'kosong': ('Tanpa absensi', Icons.error_outlined, Color(0xFFD32F2F)),
+    'belum_dibuka': (
+      'Belum dibuka',
+      Icons.hourglass_empty_outlined,
+      Color(0xFFF9A825),
+    ),
+    'berjalan': ('Berlangsung', Icons.play_circle_outlined, Brand.blue),
+    'selesai': ('Selesai', Icons.check_circle_outlined, Color(0xFF2E7D32)),
+    'nanti': ('Belum mulai', Icons.schedule_outlined, Brand.muted),
   };
   DateTime _date = toWib();
   String _filter = '';
@@ -75,6 +81,32 @@ class _MonitorScreenState extends State<MonitorScreen> {
     ].join(' \u00b7 ');
   }
 
+  Widget _lesson(RowData row) {
+    final (label, icon, color) =
+        _statuses[row['status']] ?? ('', Icons.schedule_outlined, Brand.muted);
+    final fill = row['status'] == 'kosong' && widget.admin;
+    return ListTile(
+      leading: Icon(icon, color: color),
+      title: Text(
+        '${valueOf(row, 'kelas')} \u00b7 ${valueOf(row, 'mapel')}',
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        '${_detail(row)}\n$label${fill ? ' \u00b7 Ketuk untuk mengisi susulan' : ''}',
+        style: const TextStyle(fontSize: 12),
+      ),
+      trailing: fill ? const Icon(Icons.chevron_right_outlined) : null,
+      onTap: !fill
+          ? null
+          : () async {
+              if (await openLateAttendance(context, widget.api, row) &&
+                  mounted) {
+                _refresh();
+              }
+            },
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -96,94 +128,67 @@ class _MonitorScreenState extends State<MonitorScreen> {
         final shown = all
             .where((row) => _filter.isEmpty || row['status'] == _filter)
             .toList();
-        final colors = Theme.of(context).colorScheme;
         final today = dateKey(_date) == dateKey(toWib());
-        return ListView.builder(
-          padding: const EdgeInsets.all(24),
-          itemCount: shown.length + 1,
-          itemBuilder: (context, index) {
-            if (index == 0) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _pick,
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                    label: Text(longDate(_date)),
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _pick,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  label: Text(
+                    today ? 'Hari ini, ${longDate(_date)}' : longDate(_date),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (data['libur'] case final String holiday) ...[
+                  HolidayNotice(
+                    holiday,
+                    label: today ? 'Hari ini libur' : 'Tanggal ini libur',
                   ),
                   const SizedBox(height: 12),
-                  if (data['libur'] case final String holiday) ...[
-                    HolidayNotice(
-                      holiday,
-                      label: today ? 'Hari ini libur' : 'Tanggal ini libur',
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final (key, label) in [
-                        ('', 'Semua'),
-                        for (final entry in _statuses.entries)
-                          (entry.key, entry.value.$1),
-                      ])
-                        ChoiceChip(
-                          label: Text(
-                            '$label ${all.where((row) => key.isEmpty || row['status'] == key).length}',
-                          ),
-                          selected: _filter == key,
-                          onSelected: (_) => setState(() => _filter = key),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (!today)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'Tanggal lalu dibandingkan dengan jadwal yang berlaku sekarang.',
-                      ),
-                    ),
-                  if (shown.isEmpty)
-                    const EmptyState(
-                      icon: Icons.event_note_outlined,
-                      title: 'Tidak ada pelajaran untuk pilihan ini.',
-                    ),
                 ],
-              );
-            }
-            final row = shown[index - 1];
-            final (label, icon) =
-                _statuses[row['status']] ?? ('', Icons.schedule_outlined);
-            final missed = row['status'] == 'kosong';
-            return Card(
-              child: ListTile(
-                leading: Icon(
-                  icon,
-                  color: missed ? colors.error : colors.primary,
+                CountTiles(
+                  [
+                    for (final (key, label, color) in [
+                      ('', 'Semua', Brand.ink),
+                      for (final entry in _statuses.entries)
+                        (entry.key, entry.value.$1, entry.value.$3),
+                    ])
+                      (
+                        key: key,
+                        label: label,
+                        value: all
+                            .where((row) => key.isEmpty || row['status'] == key)
+                            .length,
+                        color: color,
+                      ),
+                  ],
+                  selected: _filter,
+                  onSelected: (key) => setState(() => _filter = key),
                 ),
-                title: Text(
-                  '${valueOf(row, 'kelas')} \u00b7 ${valueOf(row, 'mapel')}',
-                ),
-                subtitle: Text(
-                  '${_detail(row)}\n$label${missed && widget.admin ? ' \u00b7 Ketuk untuk mengisi susulan' : ''}',
-                ),
-                onTap: !missed || !widget.admin
-                    ? null
-                    : () async {
-                        if (await openLateAttendance(
-                              context,
-                              widget.api,
-                              row,
-                            ) &&
-                            mounted) {
-                          _refresh();
-                        }
-                      },
-              ),
-            );
-          },
+                const SizedBox(height: 12),
+                if (!today)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Tanggal lalu dibandingkan dengan jadwal yang berlaku sekarang.',
+                    ),
+                  ),
+                if (shown.isEmpty)
+                  const EmptyState(
+                    icon: Icons.event_note_outlined,
+                    title: 'Tidak ada pelajaran untuk pilihan ini.',
+                  )
+                else
+                  GroupCard([
+                    for (final row in shown) _lesson(row),
+                  ], indent: 56),
+              ],
+            ),
+          ),
         );
       },
     ),

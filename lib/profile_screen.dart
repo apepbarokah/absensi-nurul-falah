@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'auth_service.dart';
+import 'core/app_theme.dart';
 import 'core/widgets/app_widgets.dart';
+import 'core/widgets/tiles.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -58,50 +60,52 @@ class _ProfileScreenState extends State<ProfileScreen> {
             (student ? 'Belum tersedia' : 'Tidak ada'),
       },
     };
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Card(
-          color: const Color(0xFFF2F6FF),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 8,
-            ),
-            leading: AvatarInisial(account.name, radius: 22),
-            title: Text(
-              account.name,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            subtitle: Text(account.role.label),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Informasi akun',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                for (final entry in records.entries)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(entry.key),
-                    subtitle: Text(entry.value),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
           children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    AvatarInisial(account.name, radius: 36),
+                    const SizedBox(height: 12),
+                    Text(
+                      account.name,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      account.role.label,
+                      style: const TextStyle(color: Brand.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            GroupCard([
+              for (final entry in records.entries)
+                ListTile(
+                  leading: Icon(switch (entry.key) {
+                    'Username' => Icons.person_outlined,
+                    'Status akun' => Icons.verified_user_outlined,
+                    'NISN' || 'NIP' => Icons.badge_outlined,
+                    _ => Icons.meeting_room_outlined,
+                  }),
+                  title: Text(
+                    entry.key,
+                    style: const TextStyle(fontSize: 12, color: Brand.muted),
+                  ),
+                  subtitle: Text(
+                    entry.value,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ], indent: 56),
+            const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: () async {
                 final changed = await showDialog<bool>(
@@ -117,14 +121,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
               icon: const Icon(Icons.lock_reset_outlined),
               label: const Text('Ganti kata sandi'),
             ),
+            const SizedBox(height: 6),
             TextButton.icon(
               onPressed: _signingOut ? null : _signOut,
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               icon: const Icon(Icons.logout_outlined),
               label: const Text('Keluar'),
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 }

@@ -28,7 +28,9 @@ Versi Firebase lama, termasuk kode dan catatannya, ada di riwayat Git, commit `c
 
 ## Fase U1
 
-- Tema memakai biru `#1565C0` dari PRD UI/UX, dengan font bawaan Flutter. Peran dipilih otomatis dari akun sesudah masuk.
+- Warna utama biru `#2F55D4`, dengan font bawaan Flutter. Peran dipilih otomatis dari akun sesudah masuk. Dokumen PRD dan audit lama ada di riwayat Git.
+- Beranda tidak mengulang tombol yang sudah ada di menu bawah. Kartu utama guru dan siswa hanya berisi tindakan tersering.
+- Tombol **Buat QR** hanya aktif selama jam pelajaran, dengan kelonggaran 5 menit untuk jam perangkat. Server tetap penentunya.
 - Login menerima username yang dipetakan ke `@absensi.local`. Akun lama dengan email asli tetap dapat masuk menggunakan alamat email lengkap. Kata sandi diteruskan apa adanya.
 
 ## Demo fitur absensi dan rekap

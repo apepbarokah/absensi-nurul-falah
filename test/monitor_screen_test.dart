@@ -44,7 +44,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('20 dari 25 hadir'), findsOneWidget);
     expect(find.text('XI IPS · Matematika'), findsOneWidget);
-    await tester.tap(find.text('Tanpa absensi 1'));
+    await tester.tap(find.byKey(const ValueKey('hitung-kosong')));
     await tester.pumpAndSettle();
     expect(find.text('X IPA · Matematika'), findsOneWidget);
     expect(find.text('XI IPS · Matematika'), findsNothing);

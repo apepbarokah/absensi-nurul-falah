@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/widgets/app_widgets.dart';
+import '../core/widgets/tiles.dart';
 import 'school_api.dart';
 
 String _date(String value) => value.split('-').reversed.join('/');
@@ -110,42 +111,52 @@ class _HolidayScreenState extends State<HolidayScreen> {
       onRetry: _refresh,
       builder: (data) {
         final list = rows(data);
-        return ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            const Text(
-              'Pada hari libur, QR gerbang ditutup, guru tidak dapat membuka sesi, dan Alpa massal di gerbang dimatikan.',
-            ),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
-                onPressed: _busy ? null : _add,
-                icon: const Icon(Icons.add_outlined, size: 18),
-                label: const Text('Tambah libur'),
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (list.isEmpty)
-              const EmptyState(
-                icon: Icons.event_busy_outlined,
-                title: 'Belum ada hari libur.',
-              ),
-            for (final row in list)
-              Card(
-                child: ListTile(
-                  title: Text(valueOf(row, 'nama')),
-                  subtitle: Text(
-                    holidayRange(valueOf(row, 'dari'), valueOf(row, 'sampai')),
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Hapus ${valueOf(row, 'nama')}',
-                    icon: const Icon(Icons.delete_outlined),
-                    onPressed: _busy ? null : () => _delete(row),
-                  ),
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text(
+                  'Pada hari libur, QR gerbang ditutup, guru tidak dapat membuka sesi, dan Alpa massal di gerbang dimatikan.',
                 ),
-              ),
-          ],
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _add,
+                  icon: const Icon(Icons.add_outlined, size: 18),
+                  label: const Text('Tambah libur'),
+                ),
+                const SizedBox(height: 12),
+                if (list.isEmpty)
+                  const EmptyState(
+                    icon: Icons.event_busy_outlined,
+                    title: 'Belum ada hari libur.',
+                  )
+                else
+                  GroupCard([
+                    for (final row in list)
+                      ListTile(
+                        leading: const Icon(Icons.event_busy_outlined),
+                        title: Text(
+                          valueOf(row, 'nama'),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          holidayRange(
+                            valueOf(row, 'dari'),
+                            valueOf(row, 'sampai'),
+                          ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Hapus ${valueOf(row, 'nama')}',
+                          icon: const Icon(Icons.delete_outlined),
+                          onPressed: _busy ? null : () => _delete(row),
+                        ),
+                      ),
+                  ], indent: 56),
+              ],
+            ),
+          ),
         );
       },
     ),

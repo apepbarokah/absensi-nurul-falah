@@ -391,13 +391,9 @@ class _GateScreenState extends State<GateScreen> {
                       key: ValueKey('$kind $settings'),
                       api: widget.api,
                       kind: kind,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      kind == 'datang'
+                      hours: kind == 'datang'
                           ? 'Dibuka ${_dotted(settings['datang_mulai'])}–${_dotted(settings['datang_tutup'])} WIB. Terlambat setelah ${_dotted(settings['datang_batas'])}.'
                           : 'Dibuka ${_dotted(settings['pulang_mulai'])}–${_dotted(settings['pulang_tutup'])} WIB.',
-                      textAlign: TextAlign.center,
                     ),
                   ],
                 ),
@@ -546,9 +542,17 @@ class _GateScreenState extends State<GateScreen> {
 
 /// QR gerbang yang terus berganti mengikuti jeda dari server.
 class GateQr extends StatefulWidget {
-  const GateQr({super.key, required this.api, required this.kind});
+  const GateQr({
+    super.key,
+    required this.api,
+    required this.kind,
+    this.hours = '',
+  });
   final SchoolApi api;
   final String kind;
+
+  /// Jam buka, ditampilkan bersama QR. Saat tutup, pesan server sudah memuatnya.
+  final String hours;
   @override
   State<GateQr> createState() => _GateQrState();
 }
@@ -653,7 +657,6 @@ class _GateQrState extends State<GateQr> {
   Widget build(BuildContext context) => Column(
     children: [
       Container(
-        margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           border: Border.all(color: Brand.line),
@@ -661,18 +664,33 @@ class _GateQrState extends State<GateQr> {
         ),
         child: _live(230),
       ),
-      Wrap(
-        spacing: 8,
-        alignment: WrapAlignment.center,
-        children: [
-          OutlinedButton.icon(
-            onPressed: _fullscreen,
-            icon: const Icon(Icons.fullscreen_outlined),
-            label: const Text('Layar penuh'),
-          ),
-          if (demoMode)
-            TextButton(onPressed: _copy, child: const Text('Salin kode demo')),
-        ],
+      ValueListenableBuilder<String?>(
+        valueListenable: _code,
+        builder: (context, code, child) => code == null
+            ? const SizedBox.shrink()
+            : Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _fullscreen,
+                        icon: const Icon(Icons.fullscreen_outlined),
+                        label: const Text('Layar penuh'),
+                      ),
+                      if (demoMode)
+                        TextButton(
+                          onPressed: _copy,
+                          child: const Text('Salin kode demo'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(widget.hours, textAlign: TextAlign.center),
+                ],
+              ),
       ),
     ],
   );
@@ -680,9 +698,11 @@ class _GateQrState extends State<GateQr> {
 
 /// Ringkasan datang dan pulang hari ini di beranda siswa.
 class GateStudentCard extends StatelessWidget {
-  const GateStudentCard({super.key, required this.data, required this.onScan});
+  const GateStudentCard({super.key, required this.data, this.onScan});
   final RowData data;
-  final VoidCallback onScan;
+
+  /// Kosong bila halaman sudah punya tombol pindai sendiri.
+  final VoidCallback? onScan;
 
   @override
   Widget build(BuildContext context) {
@@ -708,7 +728,7 @@ class GateStudentCard extends StatelessWidget {
               ? 'Terlambat $lateMinutes menit'
               : 'Datang ${_dotted(settings['datang_mulai'])}–${_dotted(settings['datang_batas'])}, pulang ${_dotted(settings['pulang_mulai'])}–${_dotted(settings['pulang_tutup'])} WIB',
         ),
-        trailing: absent || today['jam_pulang'] != null
+        trailing: onScan == null || absent || today['jam_pulang'] != null
             ? null
             : TextButton(onPressed: onScan, child: const Text('Pindai')),
       ),

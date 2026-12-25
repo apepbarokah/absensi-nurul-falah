@@ -67,7 +67,13 @@ const labels = {
   'wali_kelas_id_kelas': 'Wali kelas',
   'role': 'Peran',
   'password': 'Kata sandi awal',
+  'nama_ortu': 'Nama orang tua',
+  'no_hp_ortu': 'No. HP orang tua',
+  'no_hp': 'No. HP',
+  'jenis_kelamin': 'Jenis kelamin',
+  'status_akun': 'Status akun',
 };
+const genders = {'L': 'Laki-laki', 'P': 'Perempuan'};
 const relations = {
   'id_kelas': 'kelas',
   'id_guru': 'guru',
@@ -329,6 +335,10 @@ class _MasterScreenState extends State<MasterScreen> {
     final value = valueOf(row, key);
     if (key == 'hari') return weekdays[int.tryParse(value)?.clamp(0, 6) ?? 0];
     if (key == 'role') return roles[value] ?? value;
+    if (key == 'jenis_kelamin') return genders[value] ?? value;
+    if ((key == 'status' || key == 'status_akun') && value.isNotEmpty) {
+      return value[0].toUpperCase() + value.substring(1);
+    }
     return _catalogs[relations[key]]?[value] ?? (value.isEmpty ? '—' : value);
   }
 
@@ -774,36 +784,47 @@ class _MasterScreenState extends State<MasterScreen> {
   /// Dua baris sejajar: data orang di atas, data akademik di bawah.
   Widget _switcher(ValueChanged<String> open) {
     final entries = _sections.entries.toList();
-    return Column(
-      children: [
-        for (var start = 0; start < entries.length; start += 3)
-          Row(
-            children: [
-              for (final (index, entry)
-                  in entries.sublist(start, start + 3).indexed) ...[
-                if (index > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: ChoiceChip(
-                    label: SizedBox(
-                      width: double.infinity,
-                      child: Text(entry.value.$2, textAlign: TextAlign.center),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          children: [
+            for (var start = 0; start < entries.length; start += 3)
+              Row(
+                children: [
+                  for (final (index, entry)
+                      in entries.sublist(start, start + 3).indexed) ...[
+                    if (index > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            entry.value.$2,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        showCheckmark: false,
+                        selected: entry.value.$1 == kind,
+                        selectedColor: Brand.ink,
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: entry.value.$1 == kind
+                              ? Colors.white
+                              : Brand.ink,
+                        ),
+                        onSelected: (_) {
+                          if (entry.value.$1 != kind) open(entry.key);
+                        },
+                      ),
                     ),
-                    showCheckmark: false,
-                    selected: entry.value.$1 == kind,
-                    selectedColor: Brand.ink,
-                    labelStyle: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: entry.value.$1 == kind ? Colors.white : Brand.ink,
-                    ),
-                    onSelected: (_) {
-                      if (entry.value.$1 != kind) open(entry.key);
-                    },
-                  ),
-                ),
-              ],
-            ],
-          ),
-      ],
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1094,7 +1115,7 @@ class _EditFormState extends State<_EditForm> {
   Map<String, String>? _options(String key) => switch (key) {
     'role' => roles,
     'profil' => widget.catalogs[_values['role']] ?? {},
-    'jenis_kelamin' => {'L': 'Laki-laki', 'P': 'Perempuan'},
+    'jenis_kelamin' => genders,
     'hari' => {for (var i = 1; i <= 6; i++) '$i': weekdays[i]},
     _ => widget.catalogs[relations[key]],
   };
@@ -1272,7 +1293,9 @@ class _EditFormState extends State<_EditForm> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.row == null ? 'Tambah data' : 'Ubah data'),
+    title: Text(
+      '${widget.row == null ? 'Tambah' : 'Ubah'} ${_MasterScreenState._nouns[widget.kind]}',
+    ),
     scrollable: true,
     content: SizedBox(
       width: 420,

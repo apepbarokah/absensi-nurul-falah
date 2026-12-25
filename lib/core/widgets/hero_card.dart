@@ -6,15 +6,16 @@ import 'motion.dart';
 
 typedef HeroAction = ({String label, IconData? icon, VoidCallback onTap});
 
-/// Satu kartu utama di beranda: keadaan terpenting dan dua tindakan tersering.
+/// Satu kartu utama di beranda: keadaan terpenting, dengan tindakan tersering
+/// bila belum ada di petak menu atau jalan pintas lain.
 class HeroCard extends StatelessWidget {
   const HeroCard({
     super.key,
     required this.label,
     required this.title,
     required this.stats,
-    required this.primary,
-    required this.secondary,
+    this.primary,
+    this.secondary,
     this.note = '',
     this.statsCaption,
     this.progress,
@@ -24,8 +25,8 @@ class HeroCard extends StatelessWidget {
   final String note;
   final String? statsCaption;
   final List<(String, String)> stats;
-  final HeroAction primary;
-  final HeroAction secondary;
+  final HeroAction? primary;
+  final HeroAction? secondary;
   final double? progress;
 
   Widget _button(HeroAction action, {required bool main}) {
@@ -165,14 +166,19 @@ class HeroCard extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(child: _button(secondary, main: false)),
-              const SizedBox(width: 12),
-              Expanded(child: _button(primary, main: true)),
-            ],
-          ),
+          if (primary != null || secondary != null) ...[
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                if (secondary case final action?)
+                  Expanded(child: _button(action, main: false)),
+                if (secondary != null && primary != null)
+                  const SizedBox(width: 12),
+                if (primary case final action?)
+                  Expanded(child: _button(action, main: true)),
+              ],
+            ),
+          ],
         ],
       ),
     ),

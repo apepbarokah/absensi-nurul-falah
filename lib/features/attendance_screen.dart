@@ -146,7 +146,24 @@ class _TeacherScreenState extends State<TeacherScreen> {
               : 'Belum mulai';
         }
 
-        final ready = !_busy && selected != null && isToday;
+        // Jam perangkat bisa meleset sedikit, jadi diberi kelonggaran 5 menit.
+        // Penentu akhirnya tetap server.
+        String shifted(int minutes) => now
+            .add(Duration(minutes: minutes))
+            .toIso8601String()
+            .substring(11, 16);
+        final blocked = !isToday
+            ? 'QR hanya bisa dibuat pada hari pelajaran.'
+            : selected == null
+            ? 'Ketuk satu pelajaran di atas dulu.'
+            : state(selected) == 'Sudah diabsen'
+            ? 'Pelajaran ini sudah diabsen.'
+            : valueOf(selected, 'jam_mulai').compareTo(shifted(5)) > 0
+            ? 'Pelajaran ini belum mulai.'
+            : valueOf(selected, 'jam_selesai').compareTo(shifted(-5)) <= 0
+            ? 'Jam pelajaran sudah lewat. Isi lewat Absensi terlewat di Beranda.'
+            : null;
+        final ready = !_busy && blocked == null;
         today.sort(
           (a, b) => valueOf(a, 'jam_mulai').compareTo(valueOf(b, 'jam_mulai')),
         );
@@ -256,11 +273,7 @@ class _TeacherScreenState extends State<TeacherScreen> {
               ),
               const SizedBox(height: 10),
               Text(
-                !isToday
-                    ? 'QR hanya bisa dibuat pada hari pelajaran.'
-                    : selected == null
-                    ? 'Ketuk satu pelajaran di atas dulu.'
-                    : 'QR hanya dapat dibuka selama jam pelajaran.',
+                blocked ?? 'QR hanya dapat dibuka selama jam pelajaran.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: Brand.muted),
               ),
@@ -746,6 +759,16 @@ class _SessionScreenState extends State<SessionScreen> {
             const EmptyState(
               icon: Icons.groups_outlined,
               title: 'Kelas belum memiliki siswa.',
+            ),
+          if (filtered.isEmpty && roster.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                _who == 1
+                    ? 'Semua siswa sudah tercatat.'
+                    : 'Belum ada siswa yang tercatat.',
+                textAlign: TextAlign.center,
+              ),
             ),
           if (filtered.isNotEmpty)
             GroupCard([

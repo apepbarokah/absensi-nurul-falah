@@ -26,13 +26,18 @@ class AppDataTable extends StatelessWidget {
     children: [
       if (MediaQuery.sizeOf(context).width >= 800)
         Card(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columns: columns,
-              rows: rows,
-              sortColumnIndex: sortColumnIndex,
-              sortAscending: sortAscending,
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: box.maxWidth),
+                child: DataTable(
+                  columns: columns,
+                  rows: rows,
+                  sortColumnIndex: sortColumnIndex,
+                  sortAscending: sortAscending,
+                ),
+              ),
             ),
           ),
         )

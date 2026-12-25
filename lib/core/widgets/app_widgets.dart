@@ -16,24 +16,6 @@ enum AttendanceStatus {
   final IconData icon;
 }
 
-class StatusChip extends StatelessWidget {
-  const StatusChip({super.key, required this.status});
-  final AttendanceStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final darkText =
-        status == AttendanceStatus.terlambat || status == AttendanceStatus.izin;
-    final foreground = darkText ? const Color(0xFF1F2933) : Colors.white;
-    return Chip(
-      avatar: Icon(status.icon, size: 18, color: foreground),
-      label: Text(status.label, style: TextStyle(color: foreground)),
-      backgroundColor: status.color,
-      side: BorderSide.none,
-    );
-  }
-}
-
 class StatCard extends StatelessWidget {
   const StatCard({
     super.key,

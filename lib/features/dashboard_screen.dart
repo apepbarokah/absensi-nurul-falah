@@ -10,6 +10,7 @@ import '../core/widgets/app_widgets.dart';
 import '../core/widgets/hero_card.dart';
 import '../core/widgets/motion.dart';
 import '../core/widgets/segment_tabs.dart';
+import '../core/widgets/tiles.dart';
 import 'attendance_screen.dart';
 import 'charts.dart';
 import 'gate_screen.dart';
@@ -229,11 +230,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 ('Alpa', '${countOf(records, {AttendanceStatus.alpa})}'),
               ],
-              secondary: (
-                label: 'Riwayat',
-                icon: null,
-                onTap: () => widget.open('riwayat'),
-              ),
               primary: (
                 label: 'Pindai QR',
                 icon: Icons.qr_code_scanner_outlined,
@@ -263,11 +259,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 ('Alpa', '${countOf(latestSession, {AttendanceStatus.alpa})}'),
               ],
-              secondary: (
-                label: 'Rekap',
-                icon: null,
-                onTap: () => widget.open('rekap'),
-              ),
               primary: (
                 label: 'Buat QR',
                 icon: Icons.qr_code_2_outlined,
@@ -285,16 +276,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ('Catatan', '$total'),
                 ('Alpa', '${totals![6]}'),
               ],
-              secondary: (
-                label: 'Gerbang',
-                icon: null,
-                onTap: () => widget.open('gerbang'),
-              ),
-              primary: (
-                label: 'Lihat rekap',
-                icon: Icons.bar_chart_outlined,
-                onTap: () => widget.open('rekap'),
-              ),
             )
           : HeroCard(
               label: 'Data sekolah',
@@ -305,16 +286,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ('Kelas', '${totals[2]}'),
                 ('Sesi aktif', '${totals[3]}'),
               ],
-              secondary: (
-                label: 'Kelola data',
-                icon: null,
-                onTap: () => widget.open('data-master'),
-              ),
-              primary: (
-                label: 'QR gerbang',
-                icon: Icons.qr_code_2_outlined,
-                onTap: () => widget.open('gerbang'),
-              ),
             );
       final menu = <MenuEntry>[
         if (_teacher && missed > 0)
@@ -350,20 +321,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
             detail:
                 gateSummary(data['gerbang']) ?? 'Lihat datang dan pulang siswa',
             onTap: () => widget.open('gerbang'),
-          ),
-        ],
-        if (!_teacher && !_student && !_principal) ...[
-          (
-            icon: Icons.people_outlined,
-            title: 'Kelola data siswa',
-            detail: 'Cari, ubah, atau impor data siswa',
-            onTap: () => widget.open('data-master/siswa'),
-          ),
-          (
-            icon: Icons.bar_chart_outlined,
-            title: 'Lihat rekap absensi',
-            detail: 'Periksa catatan kehadiran kelas',
-            onTap: () => widget.open('rekap'),
           ),
         ],
       ];
@@ -419,10 +376,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ...shortcuts,
                 if (_student) ...[
                   const SizedBox(height: 12),
-                  GateStudentCard(
-                    data: gate!,
-                    onScan: () => widget.open('scan-qr'),
-                  ),
+                  GateStudentCard(data: gate!),
                   const SizedBox(height: 16),
                 ],
                 const SizedBox(height: 18),
@@ -479,18 +433,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       children: _schedule(rows(data), sessions),
                     ),
                   ),
-                  if (_teacher &&
-                      valueOf(
-                        widget.account.data,
-                        'wali_kelas_id_kelas',
-                      ).isNotEmpty)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: () => widget.open('rekap'),
-                        child: const Text('Rekap kelas wali'),
-                      ),
-                    ),
                 ],
                 if (_student) ...[
                   const SizedBox(height: 8),
@@ -521,7 +463,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             valueOf(row, 'mapel'),
                           ].where((label) => label.isNotEmpty).join(' \u00b7 '),
                         ),
-                        trailing: _DashboardStatus(
+                        trailing: StatusBadge(
                           status:
                               parseStatus(row['status_absensi']) ??
                               AttendanceStatus.alpa,
@@ -556,7 +498,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           radius: 16,
                         ),
                         title: Text(valueOf(row, 'siswa'), style: _rowStyle),
-                        trailing: _DashboardStatus(
+                        trailing: StatusBadge(
                           status:
                               parseStatus(row['status_absensi']) ??
                               AttendanceStatus.alpa,
@@ -676,39 +618,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Iterable<RowData> active,
   ) => [
     _grid([
-      if (!_principal) ...[
-        _stat(
-          'Total guru',
-          '${(data['totals'] as List)[1]}',
-          Icons.people_outlined,
-        ),
-        for (final state in AttendanceStatus.values)
-          _stat(
-            state.label,
-            '${countOf(today, {state})}',
-            state.icon,
-            accent: state.color,
-          ),
-        _stat(
-          'Total kelas',
-          '${(data['totals'] as List)[2]}',
-          Icons.meeting_room_outlined,
-        ),
-      ],
-      _stat(
-        'Sesi aktif',
-        '${(data['totals'] as List)[3]}',
-        Icons.qr_code_outlined,
-      ),
-      _stat(
-        'Kehadiran hari ini',
-        _percent(
-          (data['totals'] as List)[5] as num,
-          (data['totals'] as List)[4] as num,
-        ),
-        Icons.bar_chart_outlined,
-      ),
       if (_principal) ...[
+        _stat(
+          'Sesi aktif',
+          '${(data['totals'] as List)[3]}',
+          Icons.qr_code_outlined,
+        ),
         _stat(
           'Kehadiran bulan ini',
           _percent(
@@ -717,10 +632,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           Icons.calendar_month_outlined,
         ),
+      ] else ...[
+        for (final state in AttendanceStatus.values)
+          _stat(
+            state.label,
+            '${countOf(today, {state})}',
+            state.icon,
+            accent: state.color,
+          ),
         _stat(
-          'Alpa hari ini',
-          '${(data['totals'] as List)[6]}',
-          Icons.warning_amber_outlined,
+          'Kehadiran hari ini',
+          _percent(
+            (data['totals'] as List)[5] as num,
+            (data['totals'] as List)[4] as num,
+          ),
+          Icons.bar_chart_outlined,
         ),
       ],
     ]),
@@ -884,33 +810,6 @@ const _rowStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
 
 String _displayDate(DateTime date) {
   return '${weekdays[date.weekday % 7]}, ${longDate(date)}';
-}
-
-class _DashboardStatus extends StatelessWidget {
-  const _DashboardStatus({required this.status});
-  final AttendanceStatus status;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(8),
-      color: Color.alphaBlend(
-        status.color.withValues(alpha: .12),
-        Colors.white,
-      ),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      child: Text(
-        status.label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: Color.alphaBlend(const Color(0x88000000), status.color),
-        ),
-      ),
-    ),
-  );
 }
 
 /// Kepala beranda: latar biru yang memudar, sapaan, pencarian, dan kartu utama.

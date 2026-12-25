@@ -1,27 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/app_theme.dart';
 import 'core/widgets/app_widgets.dart';
+import 'core/widgets/tiles.dart';
 import 'features/school_api.dart';
 
 String formatWib(num stamp) {
   final date = toWib(stamp);
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
-  ];
   String two(int value) => value.toString().padLeft(2, '0');
-  return '${date.day} ${months[date.month - 1]} ${date.year}, ${two(date.hour)}.${two(date.minute)} WIB';
+  return '${date.day} ${months[date.month - 1].substring(0, 3)} ${date.year}, ${two(date.hour)}.${two(date.minute)} WIB';
 }
 
 class NotificationsScreen extends StatefulWidget {
@@ -90,92 +78,90 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           );
         }
         final theme = Theme.of(context);
-        return ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _markingAll || _updating.isNotEmpty
-                    ? null
-                    : () => _mark(),
-                child: Text(
-                  _markingAll ? 'Sedang menandai…' : 'Tandai semua dibaca',
-                ),
-              ),
-            ),
-            for (final item in items) ...[
-              Card(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(
-                        color: item['dibaca'] == false
-                            ? theme.colorScheme.primary
-                            : Colors.transparent,
-                        width: 3,
-                      ),
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _markingAll || _updating.isNotEmpty
+                        ? null
+                        : () => _mark(),
+                    child: Text(
+                      _markingAll ? 'Sedang menandai…' : 'Tandai semua dibaca',
                     ),
                   ),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    title: Text(
-                      item['judul'] as String? ?? 'Notifikasi',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
+                ),
+                GroupCard([
+                  for (final item in items)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      leading: Icon(
+                        item['dibaca'] == false
+                            ? Icons.notifications_active_outlined
+                            : Icons.notifications_none_outlined,
                         color: item['dibaca'] == false
                             ? theme.colorScheme.primary
+                            : Brand.muted,
+                        semanticLabel: item['dibaca'] == false
+                            ? 'Belum dibaca'
                             : null,
                       ),
-                    ),
-                    subtitle: Text(
-                      [
-                        if (item['isi'] case final String content) content,
-                        if (item['waktu'] case final num stamp)
-                          formatWib(stamp),
-                      ].join('\n'),
-                    ),
-                    leading: item['dibaca'] == false
-                        ? CircleAvatar(
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            child: Icon(
-                              Icons.notifications_active_outlined,
-                              size: 19,
+                      title: Text(
+                        item['judul'] as String? ?? 'Notifikasi',
+                        style: TextStyle(
+                          fontWeight: item['dibaca'] == false
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        [
+                          if (item['isi'] case final String content) content,
+                          if (item['waktu'] case final num stamp)
+                            formatWib(stamp),
+                        ].join('\n'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      trailing: item['dibaca'] == false
+                          ? Icon(
+                              Icons.circle,
+                              size: 10,
                               color: theme.colorScheme.primary,
-                              semanticLabel: 'Belum dibaca',
-                            ),
-                          )
-                        : const Icon(Icons.notifications_none_outlined),
-                    onTap:
-                        item['dibaca'] != false ||
-                            _markingAll ||
-                            _updating.contains(item['id'])
-                        ? null
-                        : () => _mark(valueOf(item, 'id')),
+                            )
+                          : null,
+                      onTap:
+                          item['dibaca'] != false ||
+                              _markingAll ||
+                              _updating.contains(item['id'])
+                          ? null
+                          : () => _mark(valueOf(item, 'id')),
+                    ),
+                ], indent: 56),
+                if (_page > 0 || more)
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _page == 0 ? null : () => _open(_page - 1),
+                        child: const Text('Sebelumnya'),
+                      ),
+                      TextButton(
+                        onPressed: more ? () => _open(_page + 1) : null,
+                        child: const Text('Berikutnya'),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            if (_page > 0 || more)
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: _page == 0 ? null : () => _open(_page - 1),
-                    child: const Text('Sebelumnya'),
-                  ),
-                  TextButton(
-                    onPressed: more ? () => _open(_page + 1) : null,
-                    child: const Text('Berikutnya'),
-                  ),
-                ],
-              ),
-          ],
+              ],
+            ),
+          ),
         );
       },
     );
